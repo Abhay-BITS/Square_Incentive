@@ -111,8 +111,19 @@ Environment variables:
 | `SENDGRID_*`, `BEATS_API_KEY`, `SENDGRID_READ_API_KEY` | Yes | As in `backend/.env`. Never bake them into the image. |
 | `PORT` | No | Port inside the container, default 8080. |
 
-The old setup (frontend on Vercel, backend on Render) no longer applies to production
-builds, because the frontend now always calls its own server.
+### Standalone copy (Vercel + Render)
+
+The same code still runs as the old standalone copy until the CRM version is live:
+
+- **Frontend (Vercel):** when the page is served from a `*.vercel.app` address it calls the
+  Render backend (`VITE_API_BASE_URL` if set, else `https://square-incentive.onrender.com`).
+  Every other address, the CRM included, calls its own server.
+- **Backend (Render):** set `VIBE_AUTH_DISABLED=true`. There is no CRM there to sign passes,
+  so without it every API call gets a 503. Deploy Render before Vercel, because the new
+  page uses endpoints the old backend doesn't have.
+
+`VIBE_AUTH_DISABLED` leaves the API open to anyone, as the Render copy always was. Never set
+it on the CRM server; it is ignored there anyway once `VIBE_PUBLIC_KEY` is set.
 
 ## Licensing note
 

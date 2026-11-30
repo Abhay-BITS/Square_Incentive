@@ -11,7 +11,11 @@
 //
 // Local development: run the backend on http://localhost:5080; the Vite dev server
 // proxies /api to it (vite.config.ts). VITE_API_BASE_URL can still point the dev build
-// at another backend. Production builds ignore it so they always use relative paths.
+// at another backend.
+//
+// Standalone copy on Vercel (*.vercel.app): there is no backend next to the page, so
+// calls go to the Render backend (VITE_API_BASE_URL if set, else the default below).
+// Every other host, the Beats CRM included, uses relative paths.
 
 declare global {
   interface Window {
@@ -23,12 +27,23 @@ declare global {
   }
 }
 
-const DEV_BASE = import.meta.env.DEV ? (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '') : '';
+const STANDALONE_API = 'https://square-incentive.onrender.com';
 
-/** Turns "/api/upload" into "./api/upload" (or the dev override). */
+function computeBase(): string {
+  const configured = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+  if (import.meta.env.DEV) return configured;
+  let host = '';
+  try { host = window.location.hostname; } catch { /* no location: treat as CRM */ }
+  if (host.endsWith('.vercel.app')) return configured || STANDALONE_API;
+  return '';
+}
+
+const API_BASE = computeBase();
+
+/** Turns "/api/upload" into "./api/upload" (or the Render / dev backend address). */
 export function apiUrl(path: string): string {
   const p = path.startsWith('/') ? path : `/${path}`;
-  return DEV_BASE ? `${DEV_BASE}${p}` : `.${p}`;
+  return API_BASE ? `${API_BASE}${p}` : `.${p}`;
 }
 
 /** The CRM pass for this moment, or null outside the CRM (local development). */

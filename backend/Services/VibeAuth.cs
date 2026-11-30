@@ -20,6 +20,10 @@ public sealed record VibeUser(long EmployeeId, string? DeptId, string? Name);
 ///   ALLOWED_EMPLOYEE_IDS  Optional, comma separated, e.g. "739,1024". When set, only
 ///                         these employees may use the API, even if the CRM shows the
 ///                         report to others.
+///   VIBE_AUTH_DISABLED    "true" turns the pass check off when VIBE_PUBLIC_KEY is not
+///                         set. Only for the old standalone copy (Vercel page + Render
+///                         API), which has no CRM to sign passes. Never set it on the
+///                         CRM server. If VIBE_PUBLIC_KEY is set, this is ignored.
 ///
 /// /api/health stays open so uptime checks work.
 /// </summary>
@@ -35,6 +39,8 @@ public static class VibeAuth
     {
         var log = app.Logger;
         var rawKey = Environment.GetEnvironmentVariable("VIBE_PUBLIC_KEY");
+        var authDisabled = string.Equals(
+            Environment.GetEnvironmentVariable("VIBE_AUTH_DISABLED")?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
         // Allowlist. If it is set but nothing in it is a valid numeric employee ID (for
         // example someone entered employee codes like "SQY39200"), refuse everyone rather
         // than silently treating it as "no limit".
@@ -82,13 +88,17 @@ public static class VibeAuth
         {
             log.LogWarning("VIBE_PUBLIC_KEY is not set: CRM pass check is OFF (Development only).");
         }
+        else if (authDisabled)
+        {
+            log.LogWarning("VIBE_AUTH_DISABLED=true: CRM pass check is OFF. The API is open to anyone (standalone copy only).");
+        }
         else
         {
             log.LogError("VIBE_PUBLIC_KEY is not set: every /api call will be refused until it is.");
         }
 
         var handler = new JsonWebTokenHandler();
-        var devOpen = parameters is null && app.Environment.IsDevelopment();
+        var devOpen = parameters is null && (app.Environment.IsDevelopment() || authDisabled);
 
         app.Use(async (ctx, next) =>
         {

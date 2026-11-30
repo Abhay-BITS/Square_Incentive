@@ -50,6 +50,7 @@ The secret values are sent separately, not in this file.
 | `ALLOWED_EMPLOYEE_IDS` | Later | Comma-separated **numeric** CRM employee IDs allowed to use the tool. Leave it empty for now; we'll send the IDs. While empty, anyone given menu access can use the tool. |
 | `SENT_LEDGER_DIR` | No | Already set to `/data/sent_ledger` in the image |
 | `PORT` | No | Default `8080` |
+| `VIBE_AUTH_DISABLED` | **Do not set** | Only for our old standalone copy on Render. It turns the pass check off. It has no effect once `VIBE_PUBLIC_KEY` is set. |
 
 ## How identity works
 
