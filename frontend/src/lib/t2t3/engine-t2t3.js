@@ -1,5 +1,5 @@
 // T2/T3 Incentive Engine
-// Extracted from T2_T3_Incentive_PDF_Tool.html — all business logic and template generation.
+// Extracted from T2_T3_Incentive_PDF_Tool.html  -  all business logic and template generation.
 // This is a standalone ES module with the same API surface as engine.js (T0/T1).
 
 const LOGO_WHITE = 'data:image/png;base64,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';
@@ -142,7 +142,7 @@ function fmtBlockDateRange(block) {
     if (!d) return '?';
     return d.toLocaleString('en-US', { month: 'short', year: 'numeric' });
   };
-  return fmt(block.startDate) + ' – ' + fmt(block.endDate);
+  return fmt(block.startDate) + ' - ' + fmt(block.endDate);
 }
 function ddMonthLabel(dateStr) {
   const d = toLocalDate(dateStr);
@@ -419,6 +419,10 @@ function validateAndNormalize(rmRows, dlRows) {
     const projectName = pick(r, 'Project Name','Deal Name','Project','Name','ProductName') || '';
     const revenue = pick(r, 'Revenue','Amount');
     const dealMonth = pick(r, 'Deal Month','Month','deal_month','deal_date','deal_Date','Deal Date');
+    // Raw, full-precision deal date so we can compare against DOJ and Dollar Day
+    // as full calendar dates (year + month + day). Falls back to the same source as
+    // dealMonth when a dedicated 'Deal Date' column is not present.
+    const dealDateRaw = pick(r, 'Deal Date','DealDate','deal_date','Date') || dealMonth;
     const stageRaw = pick(r, 'Stage','DealStatus');
     const typeRaw = pick(r, 'Type');
     const collectionRaw = pick(r, 'Collection %','Collection','Coll %');
@@ -439,6 +443,24 @@ function validateAndNormalize(rmRows, dlRows) {
     if (!stage) { issues.push({level:'err',loc:'Deals row '+rowNum+' ('+rmId+')',msg:'Stage must be Counted/Logged In, Confirmed, or Collected (with or without "(Count)" suffix).'}); return; }
     if (!type) { issues.push({level:'err',loc:'Deals row '+rowNum+' ('+rmId+')',msg:'Type must be Focus or Non-Focus.'}); return; }
     if (!month) issues.push({level:'warn',loc:'Deals row '+rowNum+' ('+rmId+')',msg:'Deal Month missing or invalid - will show as "-" in the PDF.'});
+    else {
+      // Full-date sanity check against DOJ and Dollar Day. Mirrors the T0/T1 engine
+      // so the same real-world checks are applied for T2/T3 deals.
+      const rmDeal = rmMap[rmId];
+      const dealDate = dealDateRaw instanceof Date
+        ? dealDateRaw
+        : (typeof dealDateRaw === 'number'
+            ? new Date(Date.UTC(1899, 11, 30) + dealDateRaw * 86400000)
+            : (dealDateRaw ? toLocalDate(fmtDate(dealDateRaw)) : null));
+      const dojDate = rmDeal.doj ? toLocalDate(rmDeal.doj) : null;
+      const ddDate  = rmDeal.ddDate ? toLocalDate(rmDeal.ddDate) : null;
+      const isValidDate = (d) => d instanceof Date && !isNaN(d.getTime());
+      if (isValidDate(dealDate) && isValidDate(dojDate) && dealDate < dojDate) {
+        issues.push({level:'warn',loc:'Deals row '+rowNum+' ('+rmId+')',msg:'Deal date '+fmtDate(dealDate)+' is before this RM\'s DOJ '+fmtDate(dojDate)+' - included in calculation.'});
+      } else if (isValidDate(dealDate) && isValidDate(ddDate) && dealDate > ddDate) {
+        issues.push({level:'warn',loc:'Deals row '+rowNum+' ('+rmId+')',msg:'Deal date '+fmtDate(dealDate)+' is after the Dollar Day '+fmtDate(ddDate)+' - included in calculation.'});
+      }
+    }
 
     let collection = null;
     // Normalize collection: if value is in (0,1] range, treat as fraction (e.g. 0.5 → 50%)
@@ -583,7 +605,7 @@ function _computeBlock(deals, tier, ytdCost) {
         return { deal: d, provShare: 0, confShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'Not counted deal', cashPayable: 0, esopPayable: 0 };
       }
       if (d.selfTeam === 'Team') {
-        return { deal: d, provShare: 0, confShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'Team deal — no incentive', cashPayable: 0, esopPayable: 0 };
+        return { deal: d, provShare: 0, confShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'Team deal  -  no incentive', cashPayable: 0, esopPayable: 0 };
       }
       const provShare = selfProvBase > 0 ? selfProvIncentive * (d.revenue / selfProvBase) : 0;
       const confContrib = (d.isLoggedIn && d.collection > 0) ? d.revenue * (d.collection / 100) : d.revenue;
@@ -671,7 +693,7 @@ function _computeBlock(deals, tier, ytdCost) {
       return { deal: d, provShare: 0, confShare: 0, selfShare: 0, teamShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'Not counted deal', cashPayable: 0, esopPayable: 0 };
     }
     if (d.dealCategory === 'PNLSHARE' && d.stage !== 'Collected') {
-      return { deal: d, provShare: 0, confShare: 0, selfShare: 0, teamShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'PnL Share — not yet Collected', cashPayable: 0, esopPayable: 0 };
+      return { deal: d, provShare: 0, confShare: 0, selfShare: 0, teamShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'PnL Share  -  not yet Collected', cashPayable: 0, esopPayable: 0 };
     }
     if (d.selfTeam === 'Self') {
       const provShare = selfProvBase > 0 ? selfProvIncentive * (d.revenue / selfProvBase) : 0;
@@ -705,7 +727,7 @@ function _computeBlock(deals, tier, ytdCost) {
       return { deal: d, provShare, confShare, selfShare: Math.max(provShare, confShare), teamShare: 0, payable, payableBeforeShare, shareApplied, whichApplies, calcNote, noReason, cashPayable: 0.80 * payable, esopPayable: 0.20 * payable };
     }
     if (d.selfTeam === 'Team') {
-      if (d.stage === 'Counted') return { deal: d, selfShare: 0, teamShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'Counted — not yet confirmed', cashPayable: 0, esopPayable: 0 };
+      if (d.stage === 'Counted') return { deal: d, selfShare: 0, teamShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'Counted  -  not yet confirmed', cashPayable: 0, esopPayable: 0 };
       if (teamIncentive === 0) return { deal: d, selfShare: 0, teamShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'No team incentive this cycle', cashPayable: 0, esopPayable: 0 };
       const confContrib = (d.isLoggedIn && d.collection > 0) ? d.revenue * (d.collection / 100) : d.revenue;
       const share = teamConfBase > 0 ? teamIncentive * (confContrib / teamConfBase) : 0;
@@ -1088,7 +1110,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
       </table>`;
   };
 
-  // Per-deal payable table for a stream (self or team) — T0-style 6-column layout
+  // Per-deal payable table for a stream (self or team)  -  T0-style 6-column layout
   const buildPerDealTable = (dealResults, incentiveAmt, base, streamLabel, totalPayable) => {
     if (dealResults.length === 0 || incentiveAmt === 0) return '';
     let rows = '';
@@ -1101,7 +1123,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
       const effColl = d.isLoggedIn ? 100 : Math.max(50, d.collection || 0);
 
       const confShareCell = isCounted
-        ? `<div style="font-family: ${T.MONO}; font-size: 11px; font-weight: 700; color: ${T.MUTED}; text-align: left;">—</div>`
+        ? `<div style="font-family: ${T.MONO}; font-size: 11px; font-weight: 700; color: ${T.MUTED}; text-align: left;"> - </div>`
         : `<div style="font-family: ${T.MONO}; font-size: 9.5px; color: ${T.MUTED}; text-align: left; line-height: 1.35;">${fmtINR(incentiveAmt)} × (${fmtL(d.revenue)} ÷ ${fmtL(base)})</div><div style="font-family: ${T.MONO}; font-size: 12px; font-weight: 700; color: ${T.NAVY}; text-align: left; margin-top: 3px;">= ${fmtINR(dealShare)}</div>`;
 
       const whichCell = isCounted
@@ -1238,7 +1260,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
 
         // Team deals note
         const teamDeals = block.deals.filter(d => d.selfTeam === 'Team');
-        const teamNote = teamDeals.length > 0 ? '<strong>Note:</strong> Team deals (' + teamDeals.map(d => escapeHtml(d.tcfId)).join(', ') + ') get ₹0 — no incentive on team deals in ' + bTier + '.' : '';
+        const teamNote = teamDeals.length > 0 ? '<strong>Note:</strong> Team deals (' + teamDeals.map(d => escapeHtml(d.tcfId)).join(', ') + ') get ₹0  -  no incentive on team deals in ' + bTier + '.' : '';
 
         let provBlock;
         if (bSPL.length === 0) {
@@ -1252,7 +1274,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
         } else {
           const crossNote = bc.selfProvBase > bc.eligibilityTarget
             ? '<strong>Crosses target</strong> by ' + fmtINR(bc.selfProvBase - bc.eligibilityTarget)
-            : '<strong>Exactly at target</strong> — 5% of target applies.';
+            : '<strong>Exactly at target</strong>  -  5% of target applies.';
           provBlock = bulletList([
             '<strong>Eligibility Target (' + bMultLabel + '):</strong> ' + fmtINR(bc.eligibilityTarget),
             '<strong>Total Provisional Revenue:</strong> ' + sf(bSPL) + ' = ' + fmtINR(bc.selfProvBase),
@@ -1272,7 +1294,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
         } else {
           const crossNote = bc.selfConfBase > bc.eligibilityTarget
             ? '<strong>Crosses target</strong> by ' + fmtINR(bc.selfConfBase - bc.eligibilityTarget)
-            : '<strong>Exactly at target</strong> — 5% of target applies.';
+            : '<strong>Exactly at target</strong>  -  5% of target applies.';
           confBlock = bulletList([
             '<strong>Eligibility Target (' + bMultLabel + '):</strong> ' + fmtINR(bc.eligibilityTarget),
             '<strong>Total Confirmed Revenue:</strong> ' + confSumFormula(bSCL) + ' = ' + fmtINR(bc.selfConfBase),
@@ -1280,7 +1302,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
           ]) + slabVisual(bc.eligibilityTarget, bc.selfConfBase, bc.selfConfIncentive, 0.05, 0.40, 'Confirmed Incentive', bTier);
         }
 
-        stepsHtml += sectionH(nextNo(), 'Both Incentives — Provisional and Confirmed') + `<tr><td style="padding: 4px 0 12px 0;">
+        stepsHtml += sectionH(nextNo(), 'Both Incentives  -  Provisional and Confirmed') + `<tr><td style="padding: 4px 0 12px 0;">
           ${bulletList([
             'Two incentives are computed side by side: <strong>Provisional</strong> (all Self deals excluding Not counted) and <strong>Confirmed</strong> (Confirmed, Collected and Logged In Self deals).'
           ])}
@@ -1415,7 +1437,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
           </td></tr>`;
         }
       } else {
-        stepsHtml += sectionH(nextNo(), 'Both Incentives — Provisional and Confirmed') + `<tr><td style="padding: 4px 0 12px 0;">${bulletList(['No deals in this block. Incentive = ₹0.'])}</td></tr>`;
+        stepsHtml += sectionH(nextNo(), 'Both Incentives  -  Provisional and Confirmed') + `<tr><td style="padding: 4px 0 12px 0;">${bulletList(['No deals in this block. Incentive = ₹0.'])}</td></tr>`;
       }
 
       // Block total (T0/T1: self only, no team line)
@@ -1472,7 +1494,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
         const bSPL = bc.selfProvDeals || bSelfDeals.filter(d => d.stage !== 'Not counted');
         const bSCL = bc.selfConfDeals || bSelfDeals.filter(d => d.stage === 'Confirmed' || d.stage === 'Collected');
         const sf = (deals) => deals.map(d => escapeHtml(d.tcfId) + ' (' + fmtL(d.revenue) + ')').join(' + ');
-        selfSteps += sectionH(nextNo(), 'Both Incentives — Provisional and Confirmed (Self)') + `<tr><td style="padding: 4px 0 12px 0;">
+        selfSteps += sectionH(nextNo(), 'Both Incentives  -  Provisional and Confirmed (Self)') + `<tr><td style="padding: 4px 0 12px 0;">
           ${bulletList([
             'Two incentives computed: <strong>Provisional</strong> (all Self deals) and <strong>Confirmed</strong> (Confirmed/Collected Self deals).',
             '<strong>Rule:</strong> 5% × total self deal revenue (flat rate).'
@@ -1499,7 +1521,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
             let whichCell;
             if (dr.whichApplies === 'provisional') whichCell = '<strong style="color: ' + T.GREEN_DEEP + ';">Provisional</strong>';
             else if (dr.whichApplies === 'confirmed') whichCell = '<strong style="color: ' + T.ORANGE_DEEP + ';">Confirmed</strong>';
-            else whichCell = '<strong style="color: ' + T.MUTED + ';">—</strong>' + (dr.noReason ? '<br><span style="font-size: 10px; color: ' + T.MUTED + '; font-style: italic;">' + escapeHtml(dr.noReason) + '</span>' : '');
+            else whichCell = '<strong style="color: ' + T.MUTED + ';"> - </strong>' + (dr.noReason ? '<br><span style="font-size: 10px; color: ' + T.MUTED + '; font-style: italic;">' + escapeHtml(dr.noReason) + '</span>' : '');
             selfPayRows += '<tr>' +
               '<td style="padding: 8px 10px; border-bottom: 1px solid ' + T.BORDER + '; font-family: ' + T.MONO + '; font-size: 10.5px; color: ' + T.INK + ';">' + tcfCell(d) + shareTag + '</td>' +
               '<td style="padding: 8px 10px; border-bottom: 1px solid ' + T.BORDER + '; font-family: ' + T.MONO + '; font-size: 12px; text-align: right; color: ' + T.INK + ';">' + fmtINR(d.revenue) + '</td>' +
@@ -1524,7 +1546,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
           </td></tr>`;
         }
       } else {
-        selfSteps += sectionH(nextNo(), 'Both Incentives — Provisional and Confirmed (Self)') + `<tr><td style="padding: 4px 0 12px 0;">${bulletList(['No self deals in this block. Incentive (Self) = ₹0.'])}</td></tr>`;
+        selfSteps += sectionH(nextNo(), 'Both Incentives  -  Provisional and Confirmed (Self)') + `<tr><td style="padding: 4px 0 12px 0;">${bulletList(['No self deals in this block. Incentive (Self) = ₹0.'])}</td></tr>`;
       }
 
       const combinedSteps = sectionDivider('COMBINED · BLOCK TOTAL', T.ORANGE_DEEP) +
@@ -1597,11 +1619,11 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
   </td></tr>`;
 
   // STEP 3: Team Incentive Calculation + Slab Visual
-  // STEP 4: Per-deal payable (Team) — conditional
+  // STEP 4: Per-deal payable (Team)  -  conditional
   if (teamDeals.length > 0) {
     const teamConfDealsList = c.teamConfDeals || teamDeals.filter(d => d.stage === 'Confirmed' || d.stage === 'Collected');
     const crossNote = c.teamCrossed && Math.abs(c.teamConfBase - c.teamTarget) < 0.5
-      ? `<strong>Exactly at target</strong> – ${belowLabel} of target applies.`
+      ? `<strong>Exactly at target</strong> - ${belowLabel} of target applies.`
       : c.teamCrossed
         ? `<strong style="color: ${T.GREEN_DEEP};">Crosses target</strong> by ${fmtINR(c.teamConfBase - c.teamTarget)}`
         : c.teamConfBase > 0
@@ -1646,13 +1668,13 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
   </td></tr>`;
 
   // STEP 6: Self Incentive Calculation (Provisional + Confirmed)
-  // STEP 7: Per-deal payable (Self) — conditional
+  // STEP 7: Per-deal payable (Self)  -  conditional
   if (selfDeals.length > 0) {
     const selfProvDealsList = c.selfProvDeals || selfDeals.filter(d => d.stage !== 'Not counted');
     const selfConfDealsList = c.selfConfDeals || selfDeals.filter(d => d.stage === 'Confirmed' || d.stage === 'Collected');
     const sumFormula = (deals) => deals.map(d => `${escapeHtml(d.tcfId)} (${fmtL(d.revenue)})`).join(' + ');
 
-    step6Html = sectionH(nextNo(), 'Both Incentives — Provisional and Confirmed (Self)') + `<tr><td style="padding: 4px 0 12px 0;">
+    step6Html = sectionH(nextNo(), 'Both Incentives  -  Provisional and Confirmed (Self)') + `<tr><td style="padding: 4px 0 12px 0;">
       ${bulletList([
         `Two incentives are computed side by side: <strong>Provisional</strong> (all Self deals incl. Counted &amp; Logged In) and <strong>Confirmed</strong> (Confirmed, Collected and Logged In Self deals).`,
         `<strong>Rule:</strong> 5% × total self deal revenue (flat rate, no target threshold).`
@@ -1774,7 +1796,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
       ${buildBreakupTable(selfDealResults, c.selfPayable, 0.80 * c.selfPayable, 0.20 * c.selfPayable)}
     </td></tr>` : '');
   } else {
-    step6Html = sectionH(nextNo(), 'Both Incentives — Provisional and Confirmed (Self)') + `<tr><td style="padding: 4px 0 12px 0;">
+    step6Html = sectionH(nextNo(), 'Both Incentives  -  Provisional and Confirmed (Self)') + `<tr><td style="padding: 4px 0 12px 0;">
       ${bulletList(['No self deals this cycle. Provisional and Confirmed Incentive (Self) = ₹0.'])}
     </td></tr>`;
   }
@@ -1967,7 +1989,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
         <tr><td style="padding: 18px 28px 0 28px;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse: separate; border: 2px solid ${T.NAVY}; border-radius: 8px; overflow: hidden;">
             <tr><td style="padding: 16px 20px; background: ${T.NAVY_SOFT}; border-bottom: 2px solid ${T.NAVY};">
-              <div style="font-family: ${T.FONT}; font-size: 17px; font-weight: 700; color: ${T.NAVY}; line-height: 1.25;">${c.fy.fyLabel} — Combined Payable</div>
+              <div style="font-family: ${T.FONT}; font-size: 17px; font-weight: 700; color: ${T.NAVY}; line-height: 1.25;">${c.fy.fyLabel}  -  Combined Payable</div>
             </td></tr>
             <tr><td style="padding: 18px 22px; background: white;">
               <div style="font-family: ${T.MONO}; font-size: 13px; color: ${T.INK}; padding: 12px 14px; background: ${T.NAVY_SOFT}; border-left: 3px solid ${T.NAVY}; border-radius: 3px; line-height: 1.7;">

@@ -1,0 +1,15 @@
+# Keep secrets, data and local build output out of the image.
+**/.env
+**/.env.*
+**/node_modules
+**/bin
+**/obj
+**/dist
+backend/wwwroot
+**/*.xlsx
+**/*.xls
+**/*.csv
+**/.DS_Store
+.git
+T0-T1 files
+T2-T3 files

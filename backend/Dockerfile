@@ -1,3 +1,6 @@
+# Legacy API-only image (Render). For the Beats CRM use the Dockerfile in the repo root,
+# which also serves the web page. Note: in Production the API now refuses every call
+# unless VIBE_PUBLIC_KEY is set (see Services/VibeAuth.cs).
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 COPY IncentiveTool.Api.csproj .

@@ -251,7 +251,13 @@ function validateAndNormalize(rmRows, dlRows) {
     const t2EmailRaw = pick(r, 'T2Email','T2 Email');
     const t3EmailRaw = pick(r, 'T3Email','T3 Email');
     const dojRaw = pick(r, 'DOJ','Date of Joining','DateOfJoining');
-    const costFy2627 = pick(r, 'Cost_FY2627','Cost FY2627','CostFY2627','YTD Cost');
+    // New FOS format ("12 Nov" onward) ships a single 'Target' column that is the YTD
+    // salary cost directly (same semantic as 'Cost_FY2627' in the legacy file). The
+    // calc then uses 5 x this value as the Eligibility Target. Legacy aliases kept so
+    // older uploads still parse without edits.
+    // FOS files name this column 'Salary' (it carries the same YTD-Cost semantic as
+    // 'Cost_FY2627' / 'Target' did in the older BEATS and 12-Nov FOS schemas).
+    const costFy2627 = pick(r, 'Salary','Target','Cost_FY2627','Cost FY2627','CostFY2627','YTD Cost');
 
     const salaries = SALARY_MONTHS.map(m => {
       const v = pickSalary(r, m);
@@ -346,6 +352,10 @@ function validateAndNormalize(rmRows, dlRows) {
     const projectName = pick(r, 'Project Name','Deal Name','Project','Name','ProductName') || '';
     const revenue = pick(r, 'Revenue','Amount');
     const dealMonth = pick(r, 'Deal Month','Month','deal_month','deal_date','deal_Date','Deal Date');
+    // Raw, full-precision deal date (year+month+day) so we can compare against DOJ
+    // and Dollar Day properly, not just by month position. Falls back to the same
+    // value `dealMonth` was picked from if a separate 'Deal Date' column is not present.
+    const dealDateRaw = pick(r, 'Deal Date','DealDate','deal_date','Date') || dealMonth;
     const stageRaw = pick(r, 'Stage','DealStatus');
     const typeRaw = pick(r, 'Type');
     const collectionRaw = pick(r, 'Collection %','Collection','Coll %');
@@ -369,10 +379,25 @@ function validateAndNormalize(rmRows, dlRows) {
     if (!type) { issues.push({level:'err',loc:'Deals row '+rowNum+' ('+rmId+')',msg:'Type must be Focus or Non-Focus.'}); return; }
     if (!month) issues.push({level:'warn',loc:'Deals row '+rowNum+' ('+rmId+')',msg:'Deal Month missing or invalid - will show as "-" in the PDF.'});
     else {
-      const mi = SALARY_MONTHS.indexOf(month);
       const rmDeal = rmMap[rmId];
-      if (mi < rmDeal.joinMonthIndex) { issues.push({level:'warn',loc:'Deals row '+rowNum+' ('+rmId+')',msg:'Deal Month "'+month+'" is before this RM\'s join month - included in calculation.'}); }
-      else if (mi >= rmDeal.months) { issues.push({level:'warn',loc:'Deals row '+rowNum+' ('+rmId+')',msg:'Deal Month "'+month+'" is outside the '+rmDeal.months+' month(s) in this RM\'s period - included in calculation.'}); }
+      // Full-date comparison: parse both the deal date and the RM's DOJ / Dollar Day
+      // as calendar dates (year + month + day) and compare the whole thing, not just the
+      // month position. Pure-month comparison was flagging deals as "before join" whenever
+      // the DOJ month was later in the calendar year than the deal month, even when the
+      // deal actually happened years after the RM joined.
+      const dealDate = dealDateRaw instanceof Date
+        ? dealDateRaw
+        : (typeof dealDateRaw === 'number'
+            ? new Date(Date.UTC(1899, 11, 30) + dealDateRaw * 86400000)
+            : (dealDateRaw ? toLocalDate(fmtDate(dealDateRaw)) : null));
+      const dojDate = rmDeal.doj ? toLocalDate(rmDeal.doj) : null;
+      const ddDate  = rmDeal.ddDate ? toLocalDate(rmDeal.ddDate) : null;
+      const isValidDate = (d) => d instanceof Date && !isNaN(d.getTime());
+      if (isValidDate(dealDate) && isValidDate(dojDate) && dealDate < dojDate) {
+        issues.push({level:'warn',loc:'Deals row '+rowNum+' ('+rmId+')',msg:'Deal date '+fmtDate(dealDate)+' is before this RM\'s DOJ '+fmtDate(dojDate)+' - included in calculation.'});
+      } else if (isValidDate(dealDate) && isValidDate(ddDate) && dealDate > ddDate) {
+        issues.push({level:'warn',loc:'Deals row '+rowNum+' ('+rmId+')',msg:'Deal date '+fmtDate(dealDate)+' is after the Dollar Day '+fmtDate(ddDate)+' - included in calculation.'});
+      }
     }
 
 
@@ -498,7 +523,7 @@ function calculateIncentive(rm) {
     }
     // Team deals: RM earns no incentive on team deals (they don't contribute to base and get zero payable)
     if (d.selfTeam === 'Team') {
-      return { deal: d, provShare: 0, confShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'Team deal — no incentive' };
+      return { deal: d, provShare: 0, confShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'Team deal  -  no incentive' };
     }
     // Every counted/confirmed/collected deal gets a Provisional Deal Incentive Share
     const provShare = provBase > 0 ? provIncentive * (d.revenue / provBase) : 0;
@@ -601,7 +626,9 @@ function calculateIncentive(rm) {
   const totalEsopOverall = cumulativeCash * 0.25;
 
   let overallScenario;
-  if (rm.deals.length === 0 && backYearTotal === 0) overallScenario = 'no_deals';
+  // Match T2/T3: "no deals this FY" is its own scenario regardless of prior-period
+  // payable. The Prior Period card still renders separately for employees that have one.
+  if (rm.deals.length === 0) overallScenario = 'no_deals';
   else if (rm.deals.length > 0 && provIncentive === 0 && confIncentive === 0 && backYearTotal === 0) overallScenario = 'below_target';
   else if (totalPayable === 0) overallScenario = 'zero_payable';
   else if (due < 0) overallScenario = 'negative_due';
@@ -789,12 +816,37 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
 
   // buildFY27Block wraps Steps 1-4 in a strong navy-bordered container with a header bar
   // and a FY27 subtotal footer. Called with the pre-rendered stepsHtml for steps 1-4.
+  // When the employee has no FY deals (overallScenario === 'no_deals'), the whole step
+  // body is replaced with a clean centered "No deals this FY" panel, matching the T2/T3
+  // treatment. Any Prior Period payable still renders via buildPriorPeriodsCard().
   const buildFY27Block = (c, rangeLabel, T, stepsInsideHtml) => {
-    const hasPrior = c.backYear && c.backYear.total > 0;
-    // FY27 block is always rendered as a proper labelled card (it's the primary focus).
-    // Only difference: if hasPrior, we render alongside a Prior Period card below.
-    // (No change in structure - kept for possible future divergence)
-    // With prior periods: wrap steps 1-4 in a strong navy container with header + footer
+    if (c.overallScenario === 'no_deals') {
+      return `
+      <tr><td style="padding: 18px 28px 0 28px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse: separate; border: 2px solid ${T.NAVY}; border-radius: 8px; overflow: hidden;">
+          <tr>
+            <td style="padding: 16px 20px; background: ${T.NAVY_SOFT}; border-bottom: 2px solid ${T.NAVY};">
+              <div style="font-family: ${T.FONT}; font-size: 17px; font-weight: 700; color: ${T.NAVY}; line-height: 1.25;">${c.fy.fyAprilLabel} Onwards \u00B7 ${c.fy.fyLabel}</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 28px 22px; background: white; text-align: center;">
+              <div style="font-family: ${T.FONT}; font-size: 15px; color: ${T.INK_SOFT}; line-height: 1.6;">You don't have any deals for this financial year.</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 14px 22px; background: #F8FAFC; border-top: 2px solid ${T.NAVY_SOFT};">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="font-family: ${T.MONO}; font-size: 10.5px; font-weight: 700; color: ${T.MUTED}; letter-spacing: 0.6px; text-transform: uppercase;">${c.fy.fyLabel} Payable this cycle</td>
+                  <td style="font-family: ${T.MONO}; font-size: 18px; font-weight: 700; color: ${T.NAVY}; text-align: right;">${fmtINR(c.fy27Payable)}</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td></tr>`;
+    }
     return `
       <tr><td style="padding: 18px 28px 0 28px;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse: separate; border: 2px solid ${T.NAVY}; border-radius: 8px; overflow: hidden;">

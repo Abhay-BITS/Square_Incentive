@@ -170,10 +170,10 @@ export default function UploadPageT2T3() {
                   <div className="api-progress-text">Fetching data from Beats API…</div>
                   <div className="api-progress-hint">
                     {apiElapsed < 30
-                      ? 'This usually takes 2–5 minutes. Please wait.'
+                      ? 'This usually takes 2-5 minutes. Please wait.'
                       : apiElapsed < 120
                         ? 'Still waiting for the server to prepare your data…'
-                        : 'Taking longer than usual. Hang tight — large datasets need more time.'}
+                        : 'Taking longer than usual. Hang tight  -  large datasets need more time.'}
                   </div>
                   <button className="api-cancel-btn" onClick={handleApiCancel}>Cancel</button>
                 </div>

@@ -121,7 +121,7 @@ export default function ValidationPageT2T3() {
                <div className="issue" key={idx}>
                  <span className={'issue-tag ' + i.level}>{i.level === 'err' ? 'Error' : 'Warning'}</span>
                  <span className="issue-msg">
-                   <span className="loc">{i.loc}</span>: {i.msg.replace(/\s*—\s*/g, ', ')}
+                   <span className="loc">{i.loc}</span>: {i.msg.replace(/\s* - \s*/g, ', ')}
                  </span>
                </div>
              ))}

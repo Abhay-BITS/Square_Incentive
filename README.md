@@ -5,11 +5,11 @@ then preview and download a PDF breakdown for every RM.
 
 ## Flow
 
-1. **Upload** (`/`): drop or select an `.xlsx` with `RMs` and `Deals` sheets.
-2. **Validation** (`/validate`): row counts plus any errors or warnings.
-3. **Preview** (`/preview`): search and filter recipients, see each breakdown, download its PDF or
+1. **Upload** (`#/t0` or `#/t2`): drop or select an `.xlsx` with `RMs` and `Deals` sheets.
+2. **Validation** (`#/t0/validate`): row counts plus any errors or warnings.
+3. **Preview** (`#/t0/preview`): search and filter recipients, see each breakdown, download its PDF or
    HTML, or copy the plain text.
-4. **Export** (`/export`): download every PDF as one ZIP, or the raw HTML files.
+4. **Export** (`#/t0/export`): download every PDF as one ZIP, or the raw HTML files.
 
 ## PDF generation
 
@@ -56,14 +56,18 @@ Backend:
 cd backend
 dotnet run --urls http://localhost:5080
 ```
+With `VIBE_PUBLIC_KEY` unset and `ASPNETCORE_ENVIRONMENT=Development` (the default for
+`dotnet run`), the CRM pass check is off so the API works without the CRM.
 
 Frontend:
 ```bash
 cd frontend
 npm install
-cp .env.example .env   # VITE_API_BASE_URL, defaults to http://localhost:5080
 npm run dev
 ```
+The app calls `./api/...`; the Vite dev server forwards `/api` to `http://localhost:5080`
+(`vite.config.ts`). `VITE_API_BASE_URL` can point a dev build somewhere else; production
+builds ignore it.
 
 ## Path note for .NET
 
@@ -71,23 +75,44 @@ If the repository path contains a `|` character, MSBuild fails to resolve projec
 outputs. Clone or copy the repo to a path without special characters before building the
 backend. The frontend is not affected.
 
-## Deploying
+## Deploying (inside the Beats CRM)
 
-The frontend is static and the backend is a .NET service, so they deploy separately and the
-frontend must be told where the backend is.
+The CRM embeds the app in a sandboxed iframe at
+`https://beats-v3.squareyards.com/vibe/<slug>/v<version>/` and forwards requests to our
+server with that prefix stripped. So the app runs as **one server** that serves both the
+page and the API:
 
-1. **Backend** (Render Web Service, environment `Docker`): root directory `backend/`. The
-   included `Dockerfile` builds and runs it. Set the environment variable `CORS_ORIGINS` to
-   the frontend's URL, for example `https://squareincentive.vercel.app` (comma separated
-   for several).
-2. **Frontend** (Vercel): root directory `frontend/`. Set `VITE_API_BASE_URL` to the
-   backend's public URL, for example `https://your-service.onrender.com`, then redeploy.
-   Vite reads this at build time, so changing it needs a new build. `vercel.json` makes
-   page refreshes on `/validate`, `/preview` and `/export` work.
+- The frontend is built with relative paths (`base: './'`) and hash routing, and calls
+  `./api/...` on its own server. Fonts are bundled; nothing is loaded from other hosts.
+- The backend serves the built frontend from `wwwroot` and checks the CRM's signed pass
+  (`Authorization: Bearer <vibe.token()>`) on every `/api` call except `/api/health`
+  ([backend/Services/VibeAuth.cs](backend/Services/VibeAuth.cs)). See `USER-IDENTITY.md`.
+- CORS always allows origin `null`, because the sandboxed iframe has an opaque origin.
+  Access is decided by the pass, not the origin.
+- Browser `confirm()` dialogs are replaced with an in-page dialog, since the sandbox may
+  block them.
 
-Without step 2 the site tries `http://localhost:5080` and shows "Could not parse file:
-Failed to fetch". Free Render services sleep when idle, so the first request after a
-break can take about a minute.
+Build and run with the root `Dockerfile`:
+```bash
+docker build -t incentive-tool .
+docker run -p 5053:8080 -v incentive-data:/data --env-file backend/.env.production incentive-tool
+```
+
+Without Docker: `cd frontend && npm ci && npm run build`, copy `frontend/dist/*` into
+`backend/wwwroot/`, then `dotnet publish -c Release` and run the output.
+
+Environment variables:
+
+| Variable | Needed | Notes |
+|---|---|---|
+| `VIBE_PUBLIC_KEY` | Yes | Live or UAT key from `USER-IDENTITY.md`. Missing in Production means every API call is refused. |
+| `ALLOWED_EMPLOYEE_IDS` | Recommended | Comma-separated **numeric** CRM employee IDs (the Beats "Employee ID", e.g. `26523`), not employee codes like `SQY5605`. Unset means anyone the CRM lets open it. Someone not on the list sees their own ID in the error, so it can be added. |
+| `SENT_LEDGER_DIR` | Set by Dockerfile | `/data/sent_ledger`. Keep `/data` on a persistent volume or the double-send protection resets on every deploy. |
+| `SENDGRID_*`, `BEATS_API_KEY`, `SENDGRID_READ_API_KEY` | Yes | As in `backend/.env`. Never bake them into the image. |
+| `PORT` | No | Port inside the container, default 8080. |
+
+The old setup (frontend on Vercel, backend on Render) no longer applies to production
+builds, because the frontend now always calls its own server.
 
 ## Licensing note
 

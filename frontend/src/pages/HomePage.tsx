@@ -3,11 +3,18 @@ import { useNavigate } from 'react-router-dom';
 export default function HomePage() {
   const navigate = useNavigate();
 
+  function pickTier(tier: 't0t1' | 't2t3') {
+    // Remember the last-used tier so bookmarked legacy URLs (/send, /export, etc.)
+    // route to the right flow instead of silently assuming T0/T1.
+    try { localStorage.setItem('incentive_last_tier', tier); } catch { /* private window */ }
+    navigate(tier === 't0t1' ? '/t0' : '/t2');
+  }
+
   return (
     <div className="app-shell">
       <nav className="top-nav">
         <div className="brand">
-          <img className="brand-logo" src="/logo.png" alt="Square Yards" />
+          <img className="brand-logo" src={`${import.meta.env.BASE_URL}logo.png`} alt="Square Yards" />
           <span className="brand-name">Incentive PDF Tool</span>
           <span className="brand-sub">for Primary Sales</span>
         </div>
@@ -22,7 +29,7 @@ export default function HomePage() {
           </p>
 
           <div className="gate-cards">
-            <button className="gate-card" onClick={() => navigate('/t0')}>
+            <button className="gate-card" onClick={() => pickTier('t0t1')}>
               <div className="gate-card-tier">T0 / T1</div>
               <div className="gate-card-desc">
                 Single-stream provisional + confirmed incentive.
@@ -31,7 +38,7 @@ export default function HomePage() {
               <span className="gate-card-action">Open T0/T1 tool →</span>
             </button>
 
-            <button className="gate-card" onClick={() => navigate('/t2')}>
+            <button className="gate-card" onClick={() => pickTier('t2t3')}>
               <div className="gate-card-tier">T2 / T3</div>
               <div className="gate-card-desc">
                 Dual-stream Team + Self incentive.

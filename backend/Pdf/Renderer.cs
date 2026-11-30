@@ -181,18 +181,32 @@ public class Renderer
     }
 
     // ---------- FY27 block ----------
+    // When the employee has no deals for this FY (overallScenario == "no_deals") the
+    // block skips the step-by-step breakdown and shows a centered "You don't have any
+    // deals for this financial year." panel, matching the T2/T3 PDF treatment. Any
+    // Prior Period payable continues to render via PriorCard().
     void Fy27Block(ColumnDescriptor body) =>
         body.Item().PaddingTop(P(18)).Border(1.4f).BorderColor(NAVY).Column(fy =>
         {
+            var noDeals = string.Equals(scenario, "no_deals", StringComparison.OrdinalIgnoreCase);
             fy.Item().Background(NAVY_SOFT).BorderBottom(1.4f).BorderColor(NAVY).Padding(P(18)).Column(h =>
             {
                 h.Item().Text($"{fyAprilLabel} Onwards · {fyLabel}").Bold().FontSize(P(17)).FontColor(NAVY);
-                h.Item().PaddingTop(P(6)).Text(t => Rich(t, $"YTD Salary Cost and deals from **{range}** considered. Full calculation breakdown below.", 13));
+                if (!noDeals)
+                    h.Item().PaddingTop(P(6)).Text(t => Rich(t, $"YTD Salary Cost and deals from **{range}** considered. Full calculation breakdown below.", 13));
             });
-            fy.Item().Background(Colors.White).PaddingHorizontal(P(22)).PaddingBottom(P(12)).Column(s =>
+            if (noDeals)
             {
-                Step1(s); Step2(s); Step3(s); Step4(s);
-            });
+                fy.Item().Background(Colors.White).PaddingVertical(P(28)).PaddingHorizontal(P(22)).AlignCenter().Text("You don't have any deals for this financial year.")
+                    .FontSize(P(15)).FontColor(INK_SOFT);
+            }
+            else
+            {
+                fy.Item().Background(Colors.White).PaddingHorizontal(P(22)).PaddingBottom(P(12)).Column(s =>
+                {
+                    Step1(s); Step2(s); Step3(s); Step4(s);
+                });
+            }
             fy.Item().Background(MUTED_BG2).BorderTop(1.4f).BorderColor(NAVY_SOFT).PaddingVertical(P(14)).PaddingHorizontal(P(22)).Row(r =>
             {
                 r.RelativeItem().AlignMiddle().Text($"{fyLabel} PAYABLE THIS CYCLE").FontFamily(MONO).Bold().FontSize(P(10.5)).FontColor(MUTED).LetterSpacing(0.06f);
@@ -713,7 +727,10 @@ public class Renderer
         double cash = c.Num("dueForRelease");
         bool zero = cash <= 0;
         string note = c.Num("due") > 0 && !rm.Bool("hasCrm") ? "Held until CRM approval" : "No disbursement this cycle";
-        double esop = cash * 0.25;
+        // ESOP is the FY-wide 20% accrual (matches the Breakup table's fy27EsopPayable).
+        // The old `cash * 0.25` only matched when Already Paid + back-year totals were zero;
+        // on any recurring-cycle RM it diverged from the Breakup row inside the same PDF.
+        double esop = c.Num("fy27EsopPayable");
         SectionH(s, NextNo(), "This Dollar Day disbursement");
         s.Item().PaddingTop(10).ShowEntire().Column(b =>
         {

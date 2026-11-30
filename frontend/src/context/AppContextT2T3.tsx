@@ -4,7 +4,7 @@ import type { Issue, Rm } from '../lib/t2t3/engine-t2t3.js';
 import { uploadWorkbook } from '../lib/api.js';
 import { parseExcelLocal } from '../lib/parseLocal.js';
 
-type ToastKind = '' | 'success' | 'err';
+type ToastKind = '' | 'success' | 'err' | 'warn';
 
 export interface LoadStage {
   kind: 'uploading' | 'processing' | 'calculating';
@@ -75,7 +75,7 @@ export function AppProviderT2T3({ children }: { children: ReactNode }) {
         rmRowsParsed = res.rmRows;
         dlRowsParsed = res.dlRows;
       } catch {
-        onStage?.({ kind: 'processing', detail: 'Server unavailable — parsing locally…' });
+        onStage?.({ kind: 'processing', detail: 'Server unavailable  -  parsing locally…' });
         await tick();
         const local = await parseExcelLocal(file, 't2t3');
         rmRowsParsed = local.rmRows;

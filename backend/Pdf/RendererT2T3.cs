@@ -361,14 +361,14 @@ public class RendererT2T3
         if (teamConfBase == 0)
         {
             Bullets(s,
-                "**Deals used:** none – no Confirmed or Collected Team deals this cycle.",
+                "**Deals used:** none - no Confirmed or Collected Team deals this cycle.",
                 $"**Eligibility Target:** {Fmt.Inr(target)}",
                 "**Confirmed Incentive (Team) = ₹0.**");
         }
         else
         {
             var crossNote = Math.Abs(teamConfBase - target) < 0.5
-                ? $"**Exactly at target** – {belowStr} of target applies."
+                ? $"**Exactly at target** - {belowStr} of target applies."
                 : teamConfBase > target
                     ? $"**Crosses target** by {Fmt.Inr(teamConfBase - target)}"
                     : $"Revenue is **below target**.";
@@ -412,7 +412,7 @@ public class RendererT2T3
     // ---------- Step 5: Self Incentive (Dual-base: Provisional + Confirmed, flat 5%) ----------
     void Step5(ColumnDescriptor s)
     {
-        SectionH(s, NextNo(), "Both Incentives — Provisional and Confirmed (Self)");
+        SectionH(s, NextNo(), "Both Incentives  -  Provisional and Confirmed (Self)");
         var selfDeals = deals.Where(d => d.Str("selfTeam") == "Self" && d.Str("stage") != "Not counted").ToList();
         if (selfDeals.Count == 0)
         {
@@ -945,7 +945,10 @@ public class RendererT2T3
         double cash = c.Num("dueForRelease");
         bool zero = cash <= 0;
         string note = c.Num("due") > 0 && c.Bool("hasPip") ? "Held pending PIP clearance" : "No disbursement this cycle";
-        double esop = cash * 0.25;
+        // ESOP is the FY-wide 20% accrual (matches the Breakup table's fyEsopPayable).
+        // The old `cash * 0.25` only matched when Already Paid + back-year totals were zero;
+        // on any recurring-cycle RM it diverged from the Breakup row inside the same PDF.
+        double esop = c.Num("fyEsopPayable");
         SectionH(s, NextNo(), "This Dollar Day disbursement");
         s.Item().PaddingTop(10).ShowEntire().Column(b =>
         {

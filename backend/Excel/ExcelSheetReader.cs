@@ -3,7 +3,7 @@ using ClosedXML.Excel;
 namespace IncentiveTool.Api.Excel;
 
 /// <summary>
-/// Reads the "RMs" and "Deals" sheets into raw row objects — plain header-to-value
+/// Reads the "RMs" and "Deals" sheets into raw row objects  -  plain header-to-value
 /// dictionaries, the same shape XLSX.utils.sheet_to_json() produces in the original
 /// tool. No business logic here: validation/normalization/calculation/rendering all
 /// happen client-side using the original tool's own JS, verbatim, so behavior is

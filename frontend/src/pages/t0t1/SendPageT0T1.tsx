@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { fmtINR } from '../../lib/t0t1/engine-t0t1.js';
 import type { Rm } from '../../lib/t0t1/engine-t0t1.js';
@@ -12,28 +12,25 @@ import {
 import { useApp } from '../../context/AppContextT0T1.js';
 import { Layout } from '../../components/LayoutT0T1.js';
 import { BackLink } from '../../components/BackLink.js';
-
-const SEND_CONCURRENCY = 6;      // emails in flight at the same time
-const BATCH_DELAY_MS = 150;      // short gap between batches to stay polite to SendGrid
-
-type SendStatus = 'idle' | 'sending' | 'paused' | 'done';
+import { ReconcileModal } from '../../components/ReconcileModal.js';
+import { useSendCycle } from '../../lib/useSendCycle.js';
 
 function storageKey(ddShort: string) {
   return `incentive_sent_${ddShort}`;
 }
 
-function loadSentSet(ddShort: string): Set<string> {
-  try {
-    const raw = localStorage.getItem(storageKey(ddShort));
-    if (raw) return new Set(JSON.parse(raw) as string[]);
-  } catch { /* empty */ }
-  return new Set();
-}
-
-function persistSentSet(ddShort: string, sent: Set<string>) {
-  try {
-    localStorage.setItem(storageKey(ddShort), JSON.stringify([...sent]));
-  } catch { /* quota */ }
+function getCc(rm: Rm): string[] {
+  // Dedupe by normalized address: same manager in T2 + T3 should not get two CC copies.
+  const seen = new Set<string>();
+  const cc: string[] = [];
+  for (const raw of [rm.t2Email, rm.t3Email]) {
+    if (!raw || !raw.includes('@')) continue;
+    const norm = raw.trim().toLowerCase();
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    cc.push(raw.trim());
+  }
+  return cc;
 }
 
 export default function SendPage() {
@@ -49,46 +46,30 @@ export default function SendPage() {
   const [smtpOk, setSmtpOk] = useState<boolean | null>(null);
   const [smtpTesting, setSmtpTesting] = useState(false);
 
-  const [sentSet, setSentSet] = useState<Set<string>>(() => loadSentSet(ddShort));
-  const [failedMap, setFailedMap] = useState<Map<string, string>>(new Map());
-  const [status, setStatus] = useState<SendStatus>('idle');
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [sendCount, setSendCount] = useState(0);
-  const [sendTotal, setSendTotal] = useState(0);
-  const [sendingCurrent, setSendingCurrent] = useState<{ name: string; empCode: string } | null>(null);
-  const [sendingOne, setSendingOne] = useState<string | null>(null);
-  const abortRef = useRef(false);
+  const cycle = useSendCycle<Rm>({
+    rms, ddShort, storageKey, getCc, sendEmail,
+    smtpUser, smtpPass, fromEmail, fromName, toast,
+  });
 
-  const [filter, setFilter] = useState<'all' | 'pending' | 'sent' | 'failed' | 'new_no_deals'>('all');
+  const [filter, setFilter] = useState<'all' | 'pending' | 'sent' | 'failed' | 'new_no_deals' | 'suppressed'>('all');
   const [search, setSearch] = useState('');
-
-  function isNewNoDeal(rm: Rm): boolean {
-    if (!rm.doj || !rm.ddDate || rm.deals.length > 0) return false;
-    const doj = new Date(rm.doj);
-    const dd = new Date(rm.ddDate);
-    if (isNaN(doj.getTime()) || isNaN(dd.getTime())) return false;
-    const ddM = dd.getFullYear() * 12 + dd.getMonth();
-    const dojM = doj.getFullYear() * 12 + doj.getMonth();
-    return dojM === ddM || dojM === ddM - 1;
-  }
-
-  const newNoDealRms = useMemo(() => rms.filter((rm) => rm.email && isNewNoDeal(rm)), [rms]);
-
-  const sendableRms = useMemo(
-    () => rms.filter((rm) => rm.email && !isNewNoDeal(rm)),
-    [rms]
-  );
-
-  const pendingRms = useMemo(() => sendableRms.filter((rm) => !sentSet.has(rm.empCode)), [sendableRms, sentSet]);
-  const sentRms = useMemo(() => sendableRms.filter((rm) => sentSet.has(rm.empCode)), [sendableRms, sentSet]);
-  const failedRms = useMemo(() => sendableRms.filter((rm) => failedMap.has(rm.empCode)), [sendableRms, failedMap]);
+  const [previewRm, setPreviewRm] = useState<Rm | null>(null);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
+  // Confirm modal shown before firing the bulk send. Displays recipient count,
+  // sender, suppression-likely-bounce estimate, and ETA so the operator never
+  // launches a 1,500-row run without seeing what it will do.
+  const [confirmSendOpen, setConfirmSendOpen] = useState(false);
+  // Per-kind exclude flags for the "Remove suppressed" action. spam_reports is
+  // unchecked by default because touching those entries is a deliverability risk.
+  const [excludeKinds, setExcludeKinds] = useState<Record<string, boolean>>({ spam_reports: true });
 
   const displayRms = useMemo(() => {
-    let list: Rm[] = sendableRms;
-    if (filter === 'pending') list = pendingRms;
-    else if (filter === 'sent') list = sentRms;
-    else if (filter === 'failed') list = failedRms;
-    else if (filter === 'new_no_deals') list = newNoDealRms;
+    let list: Rm[] = cycle.sendableRms;
+    if (filter === 'pending') list = cycle.pendingRms;
+    else if (filter === 'sent') list = cycle.sentRms;
+    else if (filter === 'failed') list = cycle.failedRms;
+    else if (filter === 'new_no_deals') list = cycle.newNoDealRms;
+    else if (filter === 'suppressed') list = cycle.sendableRms.filter((rm) => cycle.suppressedSet.has(rm.email.toLowerCase()));
 
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -100,18 +81,17 @@ export default function SendPage() {
       );
     }
     return list;
-  }, [sendableRms, pendingRms, sentRms, failedRms, newNoDealRms, filter, search]);
+  }, [cycle.sendableRms, cycle.pendingRms, cycle.sentRms, cycle.failedRms, cycle.newNoDealRms, cycle.suppressedSet, filter, search]);
 
-  useEffect(() => {
-    if (ddShort) persistSentSet(ddShort, sentSet);
-  }, [sentSet, ddShort]);
-
-  function getCc(rm: Rm): string[] {
-    const cc: string[] = [];
-    if (rm.t2Email && rm.t2Email.includes('@')) cc.push(rm.t2Email);
-    if (rm.t3Email && rm.t3Email.includes('@')) cc.push(rm.t3Email);
-    return cc;
-  }
+  const [testEmail, setTestEmail] = useState('');
+  const [testRmCode, setTestRmCode] = useState('');
+  const [testSending, setTestSending] = useState(false);
+  const [testResult, setTestResult] = useState<{ success: boolean; via?: string; error?: string } | null>(null);
+  const testRm = useMemo(() => {
+    if (cycle.sendableRms.length === 0) return null;
+    const chosen = cycle.sendableRms.find((r) => r.empCode === testRmCode);
+    return chosen ?? cycle.sendableRms[0];
+  }, [cycle.sendableRms, testRmCode]);
 
   async function handleTestSmtp() {
     if (!smtpPass) { toast('Enter the SMTP password first', 'err'); return; }
@@ -122,102 +102,12 @@ export default function SendPage() {
     setSmtpTesting(false);
   }
 
-  async function handleSendOne(rm: Rm) {
-    setSendingOne(rm.empCode);
-    const cc = getCc(rm);
-    const result = await sendEmail(rm, cc, smtpPass ? smtpUser : undefined, smtpPass || undefined, fromEmail, fromName);
-    if (result.success) {
-      setSentSet((prev) => { const next = new Set(prev); next.add(rm.empCode); return next; });
-      toast(`Sent to ${rm.name}`, 'success');
-    } else {
-      setFailedMap((prev) => new Map(prev).set(rm.empCode, result.error || 'Unknown error'));
-      toast(`Failed: ${result.error}`, 'err');
-    }
-    setSendingOne(null);
-  }
-
-  async function handleSend() {
-    abortRef.current = false;
-    setStatus('sending');
-    setFailedMap(new Map());
-
-    const toSend = pendingRms;
-    setSendTotal(toSend.length);
-    let count = 0;
-    let failedCount = 0;
-
-    for (let i = 0; i < toSend.length; i += SEND_CONCURRENCY) {
-      if (abortRef.current) { setStatus('paused'); return; }
-
-      const batch = toSend.slice(i, i + SEND_CONCURRENCY);
-      setCurrentIdx(i);
-      setSendCount(count);
-      setSendingCurrent({
-        name: batch.length === 1 ? batch[0].name : `${batch.length} RMs in parallel`,
-        empCode: batch.map((r) => r.empCode).join(', '),
-      });
-
-      const results = await Promise.all(batch.map((rm) =>
-        sendEmail(rm, getCc(rm), smtpPass ? smtpUser : undefined, smtpPass || undefined, fromEmail, fromName)
-      ));
-
-      const nowSent: string[] = [];
-      const nowFailed: Array<[string, string]> = [];
-      for (let j = 0; j < batch.length; j++) {
-        const rm = batch[j];
-        const result = results[j];
-        if (result.success) { nowSent.push(rm.empCode); count++; }
-        else { nowFailed.push([rm.empCode, result.error || 'Unknown error']); failedCount++; }
-      }
-      if (nowSent.length > 0) {
-        setSentSet((prev) => {
-          const next = new Set(prev);
-          for (const c of nowSent) next.add(c);
-          return next;
-        });
-      }
-      if (nowFailed.length > 0) {
-        setFailedMap((prev) => {
-          const next = new Map(prev);
-          for (const [c, e] of nowFailed) next.set(c, e);
-          return next;
-        });
-      }
-
-      if (i + SEND_CONCURRENCY < toSend.length && !abortRef.current) {
-        await new Promise((r) => setTimeout(r, BATCH_DELAY_MS));
-      }
-    }
-
-    setSendCount(count);
-    setStatus('done');
-    toast(`Finished! ${count} emails sent, ${failedCount} failed.`, failedCount > 0 ? 'err' : 'success');
-  }
-
-  function handlePause() {
-    abortRef.current = true;
-  }
-
-  function handleClearSent() {
-    if (!confirm('Clear the sent tracking for this cycle? This does NOT unsend any emails.')) return;
-    setSentSet(new Set());
-    setFailedMap(new Map());
-    setStatus('idle');
-  }
-
-  const [previewRm, setPreviewRm] = useState<Rm | null>(null);
-
-  const [testEmail, setTestEmail] = useState('');
-  const [testSending, setTestSending] = useState(false);
-  const [testResult, setTestResult] = useState<{ success: boolean; via?: string; error?: string } | null>(null);
-
   async function handleTestEmail() {
     if (!testEmail || !testEmail.includes('@')) { toast('Enter a valid email address', 'err'); return; }
-    if (sendableRms.length === 0) { toast('No employees to preview', 'err'); return; }
+    if (!testRm) { toast('No employees to preview', 'err'); return; }
     setTestSending(true);
     setTestResult(null);
-    const rm = sendableRms[0];
-    const res = await sendTestEmail(rm, testEmail, smtpPass ? smtpUser : undefined, smtpPass || undefined, fromEmail, fromName);
+    const res = await sendTestEmail(testRm, testEmail, smtpPass ? smtpUser : undefined, smtpPass || undefined, fromEmail, fromName);
     setTestResult(res);
     toast(res.success ? `Test email sent via ${res.via}` : `Test failed: ${res.error}`, res.success ? 'success' : 'err');
     setTestSending(false);
@@ -226,6 +116,7 @@ export default function SendPage() {
   if (rms.length === 0) return <Navigate to="/t0" replace />;
 
   const noEmail = rms.filter((rm) => !rm.email);
+  const suppressedPending = cycle.pendingRms.filter((rm) => cycle.suppressedSet.has(rm.email.toLowerCase()));
 
   return (
     <Layout>
@@ -234,8 +125,14 @@ export default function SendPage() {
           <BackLink to="/t0/export">Back to export</BackLink>
           <h1>Send incentive emails</h1>
           <p className="lede">
-            Email each RM their PDF incentive statement. Primary sender: <strong>SendGrid</strong>.
+            Email each RM their PDF incentive statement. Primary sender: <strong>SendGrid</strong>. If a SendGrid send fails, the server falls back to <strong>Gmail SMTP</strong> using the credentials in step 3 (if provided). Each row below shows which path actually delivered it.
           </p>
+
+          {cycle.ledgerSeeded && cycle.ledgerSeeded.count > 0 && (
+            <div className="panel panel-navy" style={{ marginBottom: 12 }}>
+              Server ledger: <strong>{cycle.ledgerSeeded.count}</strong> send(s) already on record for this cycle (latest {cycle.ledgerSeeded.whenUtc.slice(0, 19)}Z). These RMs are marked as sent even on a fresh browser.
+            </div>
+          )}
 
           {/* Sender Identity */}
           <div className="send-section">
@@ -255,8 +152,21 @@ export default function SendPage() {
           {/* Test Email */}
           <div className="send-section">
             <h3>2. Test Email</h3>
-            <p className="hint" style={{ marginBottom: 8 }}>Send a test email with the first employee's PDF to verify delivery.</p>
+            <p className="hint" style={{ marginBottom: 8 }}>Pick an employee and send their PDF to a test address to verify delivery.</p>
             <div className="smtp-row">
+              <label>
+                Test with employee
+                <select
+                  className="input"
+                  value={testRm?.empCode ?? ''}
+                  onChange={(e) => { setTestRmCode(e.target.value); setTestResult(null); }}
+                  disabled={cycle.sendableRms.length === 0}
+                >
+                  {cycle.sendableRms.slice(0, 500).map((rm) => (
+                    <option key={rm.empCode} value={rm.empCode}>{rm.empCode}  -  {rm.name}</option>
+                  ))}
+                </select>
+              </label>
               <label>
                 Send test to
                 <input
@@ -270,7 +180,7 @@ export default function SendPage() {
               <button
                 className="btn secondary"
                 onClick={handleTestEmail}
-                disabled={testSending || !testEmail || sendableRms.length === 0}
+                disabled={testSending || !testEmail || !testRm}
               >
                 {testSending ? <><span className="spinner"></span> Sending…</> : 'Send test'}
               </button>
@@ -306,9 +216,109 @@ export default function SendPage() {
             </div>
           </div>
 
+          {/* Pre-flight suppression check */}
+          <div className="send-section">
+            <h3>4. Pre-flight suppression check</h3>
+            <p className="hint" style={{ marginBottom: 8 }}>
+              Asks SendGrid which of your recipients it would silently drop (bounced, blocked, invalid, spam-reported). Run this <strong>before</strong> committing to a big send.
+            </p>
+            <div className="smtp-row" style={{ alignItems: 'center' }}>
+              <button className="btn secondary" onClick={cycle.runPreflight} disabled={cycle.preflight.loading}>
+                {cycle.preflight.loading ? <><span className="spinner"></span> Checking…</> : 'Check suppressions'}
+              </button>
+              {cycle.preflight.error && <span className="smtp-badge fail">{cycle.preflight.error}</span>}
+              {!cycle.preflight.loading && !cycle.preflight.error && cycle.preflight.blocked.length === 0 && cycle.preflight.configured && (
+                <span className="smtp-badge ok">No recipients on suppression lists</span>
+              )}
+              {cycle.preflight.blocked.length > 0 && (
+                <span className="smtp-badge fail">{cycle.preflight.blocked.length} suppressed  -  will be dropped</span>
+              )}
+            </div>
+            {cycle.preflight.note && (
+              <div className="panel panel-amber" style={{ marginTop: 10, fontSize: 12 }}>
+                <strong>Heads up:</strong> {cycle.preflight.note}
+              </div>
+            )}
+            {suppressedPending.length > 0 && (
+              <div className="panel panel-red" style={{ marginTop: 10, fontSize: 12 }}>
+                <strong>{suppressedPending.length}</strong> pending recipient(s) are on SendGrid suppression list and will not receive the email unless you remove them from Settings &gt; Suppressions on sendgrid.com, or click the button below. Filter by "Suppressed" below to see which.
+              </div>
+            )}
+            {cycle.suppressedSet.size > 0 && (() => {
+              const bk = cycle.suppressedByKind;
+              const kindRows: Array<[string, string, number, string]> = [
+                ['bounces', 'Bounces', bk.bounces.length, 'Mail server rejected the address previously.'],
+                ['blocks', 'Blocks', bk.blocks.length, 'Delivery was blocked (greylist / reputation / server throttle).'],
+                ['invalid_emails', 'Invalid emails', bk.invalid_emails.length, 'Address is malformed or flagged as never existed.'],
+                ['spam_reports', 'Spam reports', bk.spam_reports.length, 'Recipient clicked "Report Spam" - clearing is risky.'],
+              ];
+              const toRemove = kindRows.filter(([k, , n]) => n > 0 && !excludeKinds[k]).reduce((acc, [, , n]) => acc + n, 0);
+              return (
+                <div className="panel" style={{ marginTop: 10, padding: 12, borderRadius: 8, background: 'var(--surface-alt, #f5f7fb)' }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>
+                    Suppression breakdown by kind ({cycle.suppressedSet.size} total)
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', gap: '6px 12px', fontSize: 12 }}>
+                    {kindRows.map(([k, label, n, desc]) => (
+                      <React.Fragment key={k}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: n === 0 ? 0.5 : 1 }}>
+                          <input
+                            type="checkbox"
+                            checked={n > 0 && !excludeKinds[k]}
+                            disabled={n === 0 || cycle.removingSupp.active}
+                            onChange={(e) => setExcludeKinds((prev) => ({ ...prev, [k]: !e.target.checked }))}
+                          />
+                          <strong>{label}</strong>
+                        </label>
+                        <span style={{ color: 'var(--muted)', fontSize: 11 }}>{desc}</span>
+                        <span className="mono" style={{ textAlign: 'right', fontWeight: 600 }}>{n}</span>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  <div className="smtp-row" style={{ marginTop: 12, alignItems: 'center' }}>
+                    <button
+                      className="btn primary"
+                      onClick={() => cycle.removeSuppressionsFromSendGrid({ excludeKinds: Object.keys(excludeKinds).filter((k) => excludeKinds[k]) })}
+                      disabled={cycle.removingSupp.active || toRemove === 0}
+                      title="Removes these recipients from the selected SendGrid suppression lists so the next send actually attempts delivery"
+                    >
+                      {cycle.removingSupp.active
+                        ? (cycle.removingSupp.phase === 'deleting' ? `Deleting ${cycle.removingSupp.total}...`
+                          : cycle.removingSupp.phase === 'waiting'  ? 'Waiting for SendGrid...'
+                          : cycle.removingSupp.phase === 'rechecking' ? `Re-checking ${cycle.removingSupp.total}...`
+                          : 'Working...')
+                        : `Remove ${toRemove} suppressed from SendGrid`}
+                    </button>
+                    <span className="hint" style={{ fontSize: 11, color: 'var(--muted)' }}>
+                      {cycle.removingSupp.active
+                        ? cycle.removingSupp.label
+                        : (excludeKinds.spam_reports && bk.spam_reports.length > 0
+                            ? `Skipping ${bk.spam_reports.length} spam_reports - uncheck to include.`
+                            : 'Truly invalid addresses will re-bounce and get re-suppressed automatically.')}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+            {cycle.removingSupp.active && (
+              <div className="panel" style={{ marginTop: 10, padding: 10, background: 'var(--surface-alt, #f5f7fb)', borderRadius: 8, fontSize: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span className="spinner" style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid var(--muted,#999)', borderTopColor: 'transparent', animation: 'sg-spin 0.9s linear infinite', display: 'inline-block' }} />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 600 }}>
+                      Step {cycle.removingSupp.phase === 'deleting' ? '1 of 3' : cycle.removingSupp.phase === 'waiting' ? '2 of 3' : '3 of 3'}: {cycle.removingSupp.phase === 'deleting' ? 'DELETE on SendGrid' : cycle.removingSupp.phase === 'waiting' ? 'Wait for cache' : 'Re-check suppressions'}
+                    </div>
+                    <div style={{ color: 'var(--muted)' }}>{cycle.removingSupp.label}</div>
+                  </div>
+                </div>
+                <style>{`@keyframes sg-spin { to { transform: rotate(360deg); } }`}</style>
+              </div>
+            )}
+          </div>
+
           {/* Stats */}
           <div className="send-section">
-            <h3>4. Send list</h3>
+            <h3>5. Send list</h3>
             <div className="diag">
               <div className="diag-row">
                 <span className="k">Total employees in input file</span>
@@ -316,12 +326,12 @@ export default function SendPage() {
               </div>
               <div className="diag-row">
                 <span className="k">Total eligible for email</span>
-                <span className="v">{sendableRms.length}</span>
+                <span className="v">{cycle.sendableRms.length}</span>
               </div>
-              {newNoDealRms.length > 0 && (
+              {cycle.newNoDealRms.length > 0 && (
                 <div className="diag-row">
-                  <span className="k">M & M-1 employees (No Deal)</span>
-                  <span className="v">{newNoDealRms.length}</span>
+                  <span className="k">M &amp; M-1 employees (No Deal)</span>
+                  <span className="v">{cycle.newNoDealRms.length}</span>
                 </div>
               )}
               {noEmail.length > 0 && (
@@ -330,18 +340,36 @@ export default function SendPage() {
                   <span className="v">{noEmail.length}</span>
                 </div>
               )}
+              {cycle.suppressedSet.size > 0 && (
+                <div className="diag-row">
+                  <span className="k" style={{ color: '#DC2626' }}>Suppressed by SendGrid</span>
+                  <span className="v" style={{ color: '#DC2626' }}>{cycle.suppressedSet.size}</span>
+                </div>
+              )}
               <div className="diag-row">
                 <span className="k">Already sent (this cycle)</span>
-                <span className="v sent-count">{sentSet.size}</span>
+                <span className="v sent-count">{cycle.sentSet.size}</span>
               </div>
               <div className="diag-row">
                 <span className="k">Remaining</span>
-                <span className="v pending-count">{pendingRms.length}</span>
+                <span className="v pending-count">{cycle.pendingRms.length}</span>
               </div>
-              {failedMap.size > 0 && (
+              {(cycle.sendgridCount > 0 || cycle.smtpCount > 0) && (
+                <>
+                  <div className="diag-row">
+                    <span className="k"> -  via SendGrid (primary)</span>
+                    <span className="v sent-count">{cycle.sendgridCount}</span>
+                  </div>
+                  <div className="diag-row">
+                    <span className="k"> -  via Gmail SMTP (fallback)</span>
+                    <span className="v" style={{ color: cycle.smtpCount > 0 ? '#B45309' : undefined }}>{cycle.smtpCount}</span>
+                  </div>
+                </>
+              )}
+              {cycle.failedMap.size > 0 && (
                 <div className="diag-row">
                   <span className="k">Failed</span>
-                  <span className="v failed-count">{failedMap.size}</span>
+                  <span className="v failed-count">{cycle.failedMap.size}</span>
                 </div>
               )}
             </div>
@@ -349,49 +377,72 @@ export default function SendPage() {
 
           {/* Controls */}
           <div className="send-controls">
-            {status === 'idle' || status === 'paused' || status === 'done' ? (
+            {cycle.status === 'idle' || cycle.status === 'paused' || cycle.status === 'done' ? (
               <>
                 <button
                   className="btn primary"
-                  onClick={handleSend}
-                  disabled={pendingRms.length === 0}
+                  onClick={() => setConfirmSendOpen(true)}
+                  disabled={cycle.pendingRms.length === 0}
                 >
-                  {status === 'done'
+                  {cycle.status === 'done'
                     ? 'Send again (retry remaining)'
-                    : `Send to ${pendingRms.length} RMs`}
+                    : `Send to ${cycle.pendingRms.length} RMs`}
                 </button>
-                {sentSet.size > 0 && (
-                  <button className="btn ghost" onClick={handleClearSent}>
-                    Clear sent tracking
+                {/* Always available: the operator may want to check metrics on a
+                    send from yesterday, last week, etc. - not just the fresh cycle. */}
+                <button
+                  className="btn ghost"
+                  onClick={() => setReconcileOpen(true)}
+                  title="Check SendGrid delivery and open rates for any past send. You can narrow by time window, subject, or recipient."
+                >
+                  Post-flight check / delivery metrics
+                </button>
+                {cycle.sentSet.size > 0 && (
+                  <button className="btn ghost" onClick={cycle.handleClearSent}>
+                    Clear local sent cache
                   </button>
                 )}
               </>
             ) : (
               <>
-                <button className="btn secondary" onClick={handlePause}>
-                  <span className="spinner"></span> Pause
+                <button
+                  className="btn secondary"
+                  onClick={cycle.handlePause}
+                  disabled={cycle.pauseRequested}
+                  title={cycle.pauseRequested ? 'Pause requested; in-flight batch is draining...' : 'Pause after the current batch finishes'}
+                >
+                  <span className="spinner"></span>
+                  {cycle.pauseRequested
+                    ? ' Pausing - draining in-flight batch...'
+                    : ' Pause after this batch'}
                 </button>
                 <span className="send-progress-text">
-                  Sending {currentIdx + 1} of {sendTotal}… ({sendCount} sent)
+                  {cycle.currentIdx} of {cycle.sendTotal} completed · {cycle.sendCount} sent{cycle.failedMap.size > 0 ? ` · ${cycle.failedMap.size} failed` : ''}
                 </span>
               </>
             )}
           </div>
 
-          {status === 'sending' && (
+          {cycle.wakeMessage && (
+            <div className="panel panel-amber" style={{ marginTop: 10, fontSize: 13 }}>
+              <span className="spinner"></span> {cycle.wakeMessage}
+            </div>
+          )}
+
+          {cycle.status === 'sending' && (
             <div className="zip-progress" role="status" aria-live="polite">
               <div className="progress">
                 <div
                   className="progress-bar"
-                  style={{ width: `${sendTotal > 0 ? Math.min(100, Math.round(((currentIdx + 1) / sendTotal) * 100)) : 0}%` }}
+                  style={{ width: `${cycle.sendTotal > 0 ? Math.min(100, Math.round((cycle.currentIdx / cycle.sendTotal) * 100)) : 0}%` }}
                 />
               </div>
               <div className="zip-progress-row">
                 <span className="zip-progress-text">
-                  Sending to {sendingCurrent?.name} ({sendingCurrent?.empCode})
+                  Sending to {cycle.sendingCurrent?.name} ({cycle.sendingCurrent?.empCode})
                 </span>
                 <span className="zip-progress-percent">
-                  {sendTotal > 0 ? Math.min(100, Math.round(((currentIdx + 1) / sendTotal) * 100)) : 0}%
+                  {cycle.sendTotal > 0 ? Math.min(100, Math.round((cycle.currentIdx / cycle.sendTotal) * 100)) : 0}%
                 </span>
               </div>
             </div>
@@ -400,17 +451,18 @@ export default function SendPage() {
           {/* Filter + Table */}
           <div className="send-section">
             <div className="send-filters">
-              {(['all', 'pending', 'sent', 'failed', 'new_no_deals'] as const).map((f) => (
+              {(['all', 'pending', 'sent', 'failed', 'new_no_deals', 'suppressed'] as const).map((f) => (
                 <button
                   key={f}
                   className={'btn ' + (filter === f ? 'primary' : 'ghost') + ' sm'}
                   onClick={() => setFilter(f)}
                 >
-                  {f === 'all' && `All (${sendableRms.length})`}
-                  {f === 'pending' && `Pending (${pendingRms.length})`}
-                  {f === 'sent' && `Sent (${sentRms.length})`}
-                  {f === 'failed' && `Failed (${failedRms.length})`}
-                  {f === 'new_no_deals' && `M & M-1 No Deals (${newNoDealRms.length})`}
+                  {f === 'all' && `All (${cycle.sendableRms.length})`}
+                  {f === 'pending' && `Pending (${cycle.pendingRms.length})`}
+                  {f === 'sent' && `Sent (${cycle.sentRms.length})`}
+                  {f === 'failed' && `Failed (${cycle.failedRms.length})`}
+                  {f === 'new_no_deals' && `M & M-1 No Deals (${cycle.newNoDealRms.length})`}
+                  {f === 'suppressed' && `Suppressed (${cycle.suppressedSet.size})`}
                 </button>
               ))}
               <input
@@ -429,7 +481,7 @@ export default function SendPage() {
                     <th>Code</th>
                     <th>Name</th>
                     <th>Email</th>
-                    <th>Incentive</th>
+                    <th title="Due Incentive (cash side)  -  this is what the Dollar Day will disburse before PIP/CRM gate">Due</th>
                     <th>CC</th>
                     <th>Status</th>
                     <th></th>
@@ -437,32 +489,40 @@ export default function SendPage() {
                 </thead>
                 <tbody>
                   {displayRms.slice(0, 200).map((rm) => {
-                    const isSent = sentSet.has(rm.empCode);
-                    const err = failedMap.get(rm.empCode);
+                    const isSent = cycle.sentSet.has(rm.empCode);
+                    const err = cycle.failedMap.get(rm.empCode);
                     const cc = getCc(rm);
-                    const cashDue = rm.calc.dueForRelease;
-                    const total = cashDue + cashDue * 0.25;
-                    const isSendingThis = sendingOne === rm.empCode;
+                    const due = rm.calc.due;
+                    const isSendingThis = cycle.sendingOne === rm.empCode;
+                    const suppressed = cycle.suppressedSet.has(rm.email.toLowerCase());
                     return (
-                      <tr key={rm.empCode} className={isSent ? 'row-sent' : err ? 'row-failed' : ''}>
+                      <tr key={rm.empCode} className={isSent ? 'row-sent' : err ? 'row-failed' : suppressed ? 'row-failed' : ''}>
                         <td className="mono nowrap">{rm.empCode}</td>
                         <td className="nowrap">{rm.name}</td>
                         <td className="email-cell nowrap">{rm.email}</td>
-                        <td className="mono nowrap">{fmtINR(total)}</td>
-                        <td className="nowrap">{cc.length > 0 ? `${cc.length} CC` : '—'}</td>
+                        <td className="mono nowrap">{fmtINR(due)}</td>
+                        <td className="nowrap">{cc.length > 0 ? `${cc.length} CC` : ' - '}</td>
                         <td>
-                          {isSent && <span className="badge-sent">Sent</span>}
+                          {suppressed && !isSent && <span className="badge-failed" title="On SendGrid suppression list  -  will be dropped">Suppressed</span>}
+                          {isSent && (
+                            <>
+                              <span className="badge-sent">Sent</span>
+                              {cycle.viaMap.get(rm.empCode) === 'sendgrid' && <span className="via-badge via-sg" title="Delivered via SendGrid">SG</span>}
+                              {cycle.viaMap.get(rm.empCode) === 'smtp' && <span className="via-badge via-smtp" title="Delivered via Gmail SMTP fallback (SendGrid failed)">SMTP</span>}
+                            </>
+                          )}
                           {err && <span className="badge-failed" title={err}>Failed</span>}
-                          {!isSent && !err && <span className="badge-pending">Pending</span>}
+                          {!isSent && !err && !suppressed && <span className="badge-pending">Pending</span>}
                         </td>
                         <td className="actions-cell">
                           <button className="btn ghost sm" onClick={() => setPreviewRm(rm)}>Preview</button>
                           <button
-                            className="btn primary sm"
-                            onClick={() => handleSendOne(rm)}
-                            disabled={isSent || isSendingThis || status === 'sending'}
+                            className={`btn ${err ? 'secondary' : 'primary'} sm`}
+                            onClick={() => cycle.handleSendOne(rm)}
+                            disabled={isSent || isSendingThis || cycle.status === 'sending'}
+                            title={err ? `Last error: ${err}` : undefined}
                           >
-                            {isSendingThis ? <><span className="spinner"></span></> : isSent ? 'Sent' : 'Send'}
+                            {isSendingThis ? <><span className="spinner"></span></> : isSent ? 'Sent' : err ? 'Retry' : 'Send'}
                           </button>
                         </td>
                       </tr>
@@ -511,6 +571,67 @@ export default function SendPage() {
               </div>
             </div>
           )}
+
+          {reconcileOpen && (
+            <ReconcileModal
+              fromEmail={fromEmail}
+              defaultSinceUtc={new Date(Date.now() - 2 * 60 * 60 * 1000)}
+              onClose={() => setReconcileOpen(false)}
+            />
+          )}
+
+          {/* Pre-send confirmation modal - shows the operator exactly what will
+              fire before a 1,500-row run. The last incident shipped because the
+              initial confirm had no numbers; this one exposes recipient count,
+              likely-bounce count (from preflight), sender identity, and an ETA
+              computed from the standard 6-way concurrency. */}
+          {confirmSendOpen && (() => {
+            const total = cycle.pendingRms.length;
+            const likelyBounce = cycle.pendingRms.filter((rm) => cycle.suppressedSet.has(rm.email.toLowerCase())).length;
+            const batches = Math.ceil(total / 6);
+            const etaSec = batches * 2;   // ~2s per batch empirically
+            const etaStr = etaSec < 60 ? `${etaSec}s` : `~${Math.ceil(etaSec / 60)} min`;
+            return (
+              <div className="modal-overlay" onClick={() => setConfirmSendOpen(false)}>
+                <div className="modal-body" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+                  <h3 style={{ marginTop: 0 }}>Confirm bulk send</h3>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '10px 16px', fontSize: 14, margin: '16px 0' }}>
+                    <span style={{ color: 'var(--muted)' }}>Recipients:</span>
+                    <strong>{total.toLocaleString()}</strong>
+                    <span style={{ color: 'var(--muted)' }}>From:</span>
+                    <span className="mono">{fromName} &lt;{fromEmail}&gt;</span>
+                    <span style={{ color: 'var(--muted)' }}>Estimated time:</span>
+                    <span>{etaStr} ({batches} batches of up to 6 in parallel)</span>
+                    {likelyBounce > 0 && (
+                      <>
+                        <span style={{ color: '#DC2626' }}>Likely bounce:</span>
+                        <span style={{ color: '#DC2626' }}>
+                          <strong>{likelyBounce}</strong> recipient(s) still on SendGrid suppression list.
+                        </span>
+                      </>
+                    )}
+                    {!cycle.preflight.hasRun && (
+                      <>
+                        <span style={{ color: '#CA8A04' }}>Note:</span>
+                        <span style={{ color: '#CA8A04', fontSize: 12 }}>
+                          Preflight not run yet. Suppression-based drops cannot be estimated.
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 20 }}>
+                    <button className="btn ghost" onClick={() => setConfirmSendOpen(false)}>Cancel</button>
+                    <button
+                      className="btn primary"
+                      onClick={() => { setConfirmSendOpen(false); cycle.handleSend(); }}
+                    >
+                      Confirm and start sending
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </section>
     </Layout>

@@ -1,6 +1,6 @@
 import type { Rm } from './engine-t0t1.js';
+import { apiFetch } from '../http';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://square-incentive.onrender.com';
 
 export interface CcEntry {
   empCode: string;
@@ -77,10 +77,14 @@ export function buildEmailBody(rm: Rm): string {
   );
 }
 
+export type SendVia = 'sendgrid' | 'smtp';
+
 export interface SendResult {
   empCode: string;
   success: boolean;
   error?: string;
+  status?: number;
+  via?: SendVia;
 }
 
 export async function sendEmail(
@@ -99,6 +103,7 @@ export async function sendEmail(
       Subject: buildEmailSubject(rm),
       Body: buildEmailBody(rm),
       CcEmails: ccEmails,
+      DdShort: rm.calc?.ddShort,
     };
     if (smtpUser && smtpPass) {
       payload.SmtpUser = smtpUser;
@@ -106,7 +111,7 @@ export async function sendEmail(
     }
     if (fromEmail) payload.FromEmail = fromEmail;
     if (fromName) payload.FromName = fromName;
-    const res = await fetch(`${API_BASE_URL}/api/email/send`, {
+    const res = await apiFetch(`/api/email/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -114,9 +119,10 @@ export async function sendEmail(
 
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
-      return { empCode: rm.empCode, success: false, error: data.error || `HTTP ${res.status}` };
+      return { empCode: rm.empCode, success: false, error: data.error || `HTTP ${res.status}`, status: res.status };
     }
-    return { empCode: rm.empCode, success: true };
+    const data = (await res.json().catch(() => ({}))) as { via?: SendVia };
+    return { empCode: rm.empCode, success: true, status: res.status, via: data.via };
   } catch (e) {
     return { empCode: rm.empCode, success: false, error: e instanceof Error ? e.message : String(e) };
   }
@@ -128,7 +134,8 @@ export async function sendTestEmail(
   smtpUser?: string,
   smtpPass?: string,
   fromEmail?: string,
-  fromName?: string
+  fromName?: string,
+  ccEmails?: string[]
 ): Promise<{ success: boolean; error?: string; via?: string }> {
   try {
     const payload: Record<string, unknown> = {
@@ -143,7 +150,8 @@ export async function sendTestEmail(
     }
     if (fromEmail) payload.FromEmail = fromEmail;
     if (fromName) payload.FromName = fromName;
-    const res = await fetch(`${API_BASE_URL}/api/email/test-send`, {
+    if (ccEmails && ccEmails.length > 0) payload.CcEmails = ccEmails;
+    const res = await apiFetch(`/api/email/test-send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -157,7 +165,7 @@ export async function sendTestEmail(
 
 export async function testSmtp(smtpUser: string, smtpPass: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/email/test`, {
+    const res = await apiFetch(`/api/email/test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ SmtpUser: smtpUser, SmtpPass: smtpPass }),

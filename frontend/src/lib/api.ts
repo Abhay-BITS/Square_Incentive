@@ -1,4 +1,4 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://square-incentive.onrender.com';
+import { apiFetch, apiUrl, vibeToken } from './http';
 
 export interface UploadResponse {
   success: boolean;
@@ -13,7 +13,7 @@ export async function fetchFromBeats(
 ): Promise<UploadResponse> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE_URL}/api/beats/incentive-input`, {
+    res = await apiFetch(`/api/beats/incentive-input`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ DataType: dataType }),
@@ -34,7 +34,9 @@ export async function fetchFromBeats(
 export function uploadWorkbook(file: File, onUploadProgress?: (fraction: number) => void): Promise<UploadResponse> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${API_BASE_URL}/api/upload`);
+    xhr.open('POST', apiUrl('/api/upload'));
+    const token = vibeToken();
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     xhr.responseType = 'json';
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onUploadProgress?.(e.loaded / e.total);

@@ -1,4 +1,11 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap');
+/* Fonts are bundled with the app (the Beats CRM blocks outside hosts such as Google Fonts). */
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/Inter_400Regular.ttf') format('truetype'); }
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 500; font-display: swap; src: url('./assets/fonts/Inter_500Medium.ttf') format('truetype'); }
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 600; font-display: swap; src: url('./assets/fonts/Inter_600SemiBold.ttf') format('truetype'); }
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 700; font-display: swap; src: url('./assets/fonts/Inter_700Bold.ttf') format('truetype'); }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/JetBrainsMono_400Regular.ttf') format('truetype'); }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url('./assets/fonts/JetBrainsMono_500Medium.ttf') format('truetype'); }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 700; font-display: swap; src: url('./assets/fonts/JetBrainsMono_700Bold.ttf') format('truetype'); }
 
 /* Everything below is copied verbatim from Incentive_PDF_Tool.html's <style> blocks. */
 
@@ -409,6 +416,10 @@ html, body {
   border-bottom: 1px solid var(--border-soft);
   cursor: pointer;
   transition: background 140ms;
+  /* Native off-screen virtualization  -  skip layout/paint for rows outside the viewport.
+     The intrinsic-size hint keeps the scrollbar accurate without rendering 3000 nodes. */
+  content-visibility: auto;
+  contain-intrinsic-size: 0 56px;
 }
 .rep-item:hover { background: var(--border-soft); }
 .rep-item.active { background: #EFF6FF; border-left: 3px solid var(--focus); padding-left: 15px; }
@@ -645,6 +656,7 @@ html, body {
 }
 .toast.success { background: var(--green-deep); }
 .toast.err { background: var(--red-deep); }
+.toast.warn { background: #B45309; }
 
 /* Responsive collapse for preview */
 @media (max-width: 900px) {
@@ -1033,6 +1045,9 @@ html, body {
 .badge-sent { background: var(--green-soft); color: var(--green-deep); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 3px; }
 .badge-failed { background: var(--red-soft); color: var(--red-deep); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 3px; }
 .badge-pending { background: var(--border-soft); color: var(--muted); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 3px; }
+.via-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 3px; margin-left: 4px; letter-spacing: 0.3px; vertical-align: middle; }
+.via-sg { background: #DBEAFE; color: #1E40AF; }
+.via-smtp { background: #FEF3C7; color: #B45309; border: 1px solid #FCD34D; }
 
 .sent-count { color: var(--green-deep); }
 .pending-count { color: var(--navy-dark); }

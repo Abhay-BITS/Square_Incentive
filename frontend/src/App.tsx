@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { AppProvider } from './context/AppContextT0T1';
 import { AppProviderT2T3 } from './context/AppContextT2T3';
 import HomePage from './pages/HomePage';
@@ -23,11 +23,11 @@ function T2Shell() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <HashRouter>
       <Routes>
         <Route path="/" element={<HomePage />} />
 
-        {/* T0/T1 flow — single AppProvider wraps all child routes */}
+        {/* T0/T1 flow  -  single AppProvider wraps all child routes */}
         <Route path="/t0" element={<T0Shell />}>
           <Route index element={<UploadPage />} />
           <Route path="validate" element={<ValidationPage />} />
@@ -36,7 +36,7 @@ export default function App() {
           <Route path="send" element={<SendPage />} />
         </Route>
 
-        {/* T2/T3 flow — single AppProviderT2T3 wraps all child routes */}
+        {/* T2/T3 flow  -  single AppProviderT2T3 wraps all child routes */}
         <Route path="/t2" element={<T2Shell />}>
           <Route index element={<UploadPageT2T3 />} />
           <Route path="validate" element={<ValidationPageT2T3 />} />
@@ -45,14 +45,26 @@ export default function App() {
           <Route path="send" element={<SendPageT2T3 />} />
         </Route>
 
-        {/* Legacy root routes redirect to T0/T1 */}
-        <Route path="/validate" element={<Navigate to="/t0/validate" replace />} />
-        <Route path="/preview" element={<Navigate to="/t0/preview" replace />} />
-        <Route path="/export" element={<Navigate to="/t0/export" replace />} />
-        <Route path="/send" element={<Navigate to="/t0/send" replace />} />
+        {/* Legacy root routes: route based on last-used tier (localStorage), otherwise
+            show a tier picker instead of silently assuming T0/T1. A T2/T3 user
+            bookmarking /send then being dumped at the T0 upload form was confusing. */}
+        <Route path="/validate" element={<TierRedirect path="validate" />} />
+        <Route path="/preview" element={<TierRedirect path="preview" />} />
+        <Route path="/export" element={<TierRedirect path="export" />} />
+        <Route path="/send" element={<TierRedirect path="send" />} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </BrowserRouter>
+    </HashRouter>
   );
+}
+
+function TierRedirect({ path }: { path: string }) {
+  // Prefer the last-used tier the user picked on the Home page.
+  let lastTier: string | null = null;
+  try { lastTier = localStorage.getItem('incentive_last_tier'); } catch { /* private window */ }
+  if (lastTier === 't2t3') return <Navigate to={`/t2/${path}`} replace />;
+  if (lastTier === 't0t1') return <Navigate to={`/t0/${path}`} replace />;
+  // No preference → bounce to Home so the user picks a tier explicitly.
+  return <Navigate to="/" replace />;
 }
