@@ -5,6 +5,12 @@ import { useAppT2T3 } from '../context/AppContextT2T3.js';
 export function LayoutT2T3({ children }: { children: ReactNode }) {
   const { navStatus, rms, reset } = useAppT2T3();
   const navigate = useNavigate();
+  function confirmDiscard(): boolean {
+    if (rms.length === 0) return true;
+    return confirm(
+      `Discard the ${rms.length} loaded employee${rms.length === 1 ? '' : 's'}? Your uploaded data and calculations will be cleared and you'll need to re-upload.`,
+    );
+  }
   return (
     <div className="app-shell">
       <nav className="top-nav">
@@ -18,6 +24,7 @@ export function LayoutT2T3({ children }: { children: ReactNode }) {
         <button
           className="btn ghost"
           onClick={() => {
+            if (!confirmDiscard()) return;
             reset();
             navigate('/');
           }}
@@ -28,6 +35,7 @@ export function LayoutT2T3({ children }: { children: ReactNode }) {
           <button
             className="btn ghost"
             onClick={() => {
+              if (!confirmDiscard()) return;
               reset();
               navigate('/t2');
             }}

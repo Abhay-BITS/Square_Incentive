@@ -32,8 +32,15 @@ export default function ExportPageT2T3() {
   async function handleServerZip() {
     setZipProgress({ message: 'Starting…' });
     try {
-      const parts = await downloadServerPdfZip(rms, setZipProgress);
-      toast(parts > 1 ? `Generated ${rms.length} PDFs in ${parts} ZIP files` : `Generated ${rms.length} PDFs`, 'success');
+      const { parts, generated, skippedPromo } = await downloadServerPdfZip(rms, setZipProgress);
+      const base = parts > 1 ? `Generated ${generated} PDFs in ${parts} ZIP files` : `Generated ${generated} PDFs`;
+      if (skippedPromo.length > 0) {
+        const preview = skippedPromo.slice(0, 5).join(', ');
+        const more = skippedPromo.length > 5 ? ` and ${skippedPromo.length - 5} more` : '';
+        toast(`${base}. Skipped ${skippedPromo.length} promo employee(s)  -  use HTML export for: ${preview}${more}`, 'warn');
+      } else {
+        toast(base, 'success');
+      }
     } catch (e) {
       toast('PDF generation failed: ' + (e instanceof Error ? e.message : String(e)), 'err');
     } finally {

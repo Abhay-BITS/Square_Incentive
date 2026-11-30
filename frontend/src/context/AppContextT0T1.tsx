@@ -4,7 +4,7 @@ import type { Issue, Rm } from '../lib/t0t1/engine-t0t1.js';
 import { uploadWorkbook } from '../lib/api.js';
 import { parseExcelLocal } from '../lib/parseLocal.js';
 
-type ToastKind = '' | 'success' | 'err';
+type ToastKind = '' | 'success' | 'err' | 'warn';
 
 export interface LoadStage {
   kind: 'uploading' | 'processing' | 'calculating';
@@ -75,7 +75,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         rmRowsParsed = res.rmRows;
         dlRowsParsed = res.dlRows;
       } catch {
-        onStage?.({ kind: 'processing', detail: 'Server unavailable — parsing locally…' });
+        onStage?.({ kind: 'processing', detail: 'Server unavailable  -  parsing locally…' });
         await tick();
         const local = await parseExcelLocal(file, 't0t1');
         rmRowsParsed = local.rmRows;

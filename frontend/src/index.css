@@ -409,6 +409,10 @@ html, body {
   border-bottom: 1px solid var(--border-soft);
   cursor: pointer;
   transition: background 140ms;
+  /* Native off-screen virtualization  -  skip layout/paint for rows outside the viewport.
+     The intrinsic-size hint keeps the scrollbar accurate without rendering 3000 nodes. */
+  content-visibility: auto;
+  contain-intrinsic-size: 0 56px;
 }
 .rep-item:hover { background: var(--border-soft); }
 .rep-item.active { background: #EFF6FF; border-left: 3px solid var(--focus); padding-left: 15px; }
@@ -645,6 +649,7 @@ html, body {
 }
 .toast.success { background: var(--green-deep); }
 .toast.err { background: var(--red-deep); }
+.toast.warn { background: #B45309; }
 
 /* Responsive collapse for preview */
 @media (max-width: 900px) {
@@ -1033,6 +1038,9 @@ html, body {
 .badge-sent { background: var(--green-soft); color: var(--green-deep); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 3px; }
 .badge-failed { background: var(--red-soft); color: var(--red-deep); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 3px; }
 .badge-pending { background: var(--border-soft); color: var(--muted); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 3px; }
+.via-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 3px; margin-left: 4px; letter-spacing: 0.3px; vertical-align: middle; }
+.via-sg { background: #DBEAFE; color: #1E40AF; }
+.via-smtp { background: #FEF3C7; color: #B45309; border: 1px solid #FCD34D; }
 
 .sent-count { color: var(--green-deep); }
 .pending-count { color: var(--navy-dark); }

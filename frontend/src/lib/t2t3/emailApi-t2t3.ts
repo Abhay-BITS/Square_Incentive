@@ -27,10 +27,20 @@ export function buildEmailBody(rm: Rm): string {
   );
 }
 
+export type SendVia = 'sendgrid' | 'smtp';
+
 export interface SendResult {
   empCode: string;
   success: boolean;
   error?: string;
+  status?: number;
+  via?: SendVia;
+}
+
+export function attachmentFileName(rm: Rm): string {
+  const ddShort = rm.calc?.ddShort || 'DD';
+  const ext = isPromo(rm) ? 'html' : 'pdf';
+  return `${rm.empCode}_${ddShort}DD.${ext}`;
 }
 
 export async function sendEmail(
@@ -50,6 +60,7 @@ export async function sendEmail(
       Subject: buildEmailSubject(rm),
       Body: buildEmailBody(rm),
       CcEmails: ccEmails,
+      DdShort: rm.calc?.ddShort,
     };
     if (isPromo(rm)) {
       const att = buildPromoAttachment(rm);
@@ -70,9 +81,10 @@ export async function sendEmail(
 
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
-      return { empCode: rm.empCode, success: false, error: data.error || `HTTP ${res.status}` };
+      return { empCode: rm.empCode, success: false, error: data.error || `HTTP ${res.status}`, status: res.status };
     }
-    return { empCode: rm.empCode, success: true };
+    const data = (await res.json().catch(() => ({}))) as { via?: SendVia };
+    return { empCode: rm.empCode, success: true, status: res.status, via: data.via };
   } catch (e) {
     return { empCode: rm.empCode, success: false, error: e instanceof Error ? e.message : String(e) };
   }
@@ -84,7 +96,8 @@ export async function sendTestEmail(
   smtpUser?: string,
   smtpPass?: string,
   fromEmail?: string,
-  fromName?: string
+  fromName?: string,
+  ccEmails?: string[]
 ): Promise<{ success: boolean; error?: string; via?: string }> {
   try {
     const payload: Record<string, unknown> = {
@@ -105,6 +118,7 @@ export async function sendTestEmail(
     }
     if (fromEmail) payload.FromEmail = fromEmail;
     if (fromName) payload.FromName = fromName;
+    if (ccEmails && ccEmails.length > 0) payload.CcEmails = ccEmails;
     const res = await fetch(`${API_BASE_URL}/api/email/test-send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

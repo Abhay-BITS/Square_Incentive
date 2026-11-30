@@ -1,4 +1,4 @@
-// Type declarations for engine.js (a verbatim, untyped JS extract — see the note at
+// Type declarations for engine.js (a verbatim, untyped JS extract  -  see the note at
 // the bottom of that file). This is a companion declaration file: TypeScript picks
 // it up automatically for `import ... from './engine.js'` without parsing engine.js
 // itself as TypeScript/JSX.

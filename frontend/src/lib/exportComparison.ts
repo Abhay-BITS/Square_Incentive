@@ -21,9 +21,26 @@ function round(n: number): number {
   return Math.round(n);
 }
 
-function matchLabel(diff: number, threshold: number): string {
-  if (Math.abs(diff) <= threshold) return 'YES';
-  return 'NO';
+// Safe display helper: returns a '-' when the value is not a finite number so the
+// sheet never shows "NaN" or "Infinity" leaking in from a half-computed calc.
+// Used in place of `round(...)` for every engine-side numeric cell.
+function dispNum(n: unknown): number | string {
+  if (typeof n !== 'number' || !isFinite(n)) return '-';
+  return Math.round(n);
+}
+
+// Three-state match label:
+//   |diff| <= 5     -> "Yes"          (exact, within rounding tolerance)
+//   5 < |diff| <= 300 -> "Close Match" (off by a rupee-rounding or small split)
+//   |diff| > 300    -> "No"           (true mismatch worth investigating)
+const MATCH_EXACT = 5;
+const MATCH_CLOSE = 300;
+function matchLabel(diff: number): string {
+  if (!isFinite(diff)) return '-';
+  const abs = Math.abs(diff);
+  if (abs <= MATCH_EXACT) return 'Yes';
+  if (abs <= MATCH_CLOSE) return 'Close Match';
+  return 'No';
 }
 
 const EMAIL_PATTERNS = /email|e-mail|e_mail/i;
@@ -130,10 +147,8 @@ export function exportComparisonT0T1(
     'Counted Revenue',
     'Conf+Coll Revenue',
     'Prov Base',
-    'Prov Crossed',
     'Prov Payable Incentive',
     'Conf Base',
-    'Conf Crossed',
     'Conf Payable Incentive',
     'Engine FY Payable',
     'Engine FY Cash (80%)',
@@ -162,20 +177,18 @@ export function exportComparisonT0T1(
     const countedDeals = rm ? rm.deals.filter((d) => d.stage === 'Counted') : [];
 
     const engineValues = [
-      calc ? round(calc.eligibilityTarget) : '',
-      round(countedDeals.reduce((s, d) => s + d.revenue, 0)),
-      round(confCollDeals.reduce((s, d) => s + d.revenue, 0)),
-      calc ? round(calc.provBase) : '',
-      calc ? (calc.provCrossed ? 'Yes' : 'No') : '',
-      calc ? round(calc.provIncentive) : '',
-      calc ? round(calc.confBase) : '',
-      calc ? (calc.confCrossed ? 'Yes' : 'No') : '',
-      calc ? round(calc.confIncentive) : '',
-      calc ? round(calc.fy27Payable) : '',
-      engCash,
-      sheetFyPay,
-      diff,
-      matchLabel(diff, 300),
+      calc ? dispNum(calc.eligibilityTarget) : '-',
+      dispNum(countedDeals.reduce((s, d) => s + d.revenue, 0)),
+      dispNum(confCollDeals.reduce((s, d) => s + d.revenue, 0)),
+      calc ? dispNum(calc.provBase) : '-',
+      calc ? dispNum(calc.provIncentive) : '-',
+      calc ? dispNum(calc.confBase) : '-',
+      calc ? dispNum(calc.confIncentive) : '-',
+      calc ? dispNum(calc.fy27Payable) : '-',
+      dispNum(engCash),
+      dispNum(sheetFyPay),
+      dispNum(diff),
+      matchLabel(diff),
     ];
 
     rmDataRows.push([...origValues, ...engineValues]);
@@ -220,13 +233,13 @@ export function exportComparisonT0T1(
     const diff = engCash - sheetPay;
 
     const engineValues = [
-      dr ? round(dr.provShare) : '',
-      dr ? round(dr.confShare) : '',
-      dr ? round(dr.payable) : '',
-      engCash,
-      sheetPay,
-      diff,
-      matchLabel(diff, 300),
+      dr ? dispNum(dr.provShare) : '-',
+      dr ? dispNum(dr.confShare) : '-',
+      dr ? dispNum(dr.payable) : '-',
+      dispNum(engCash),
+      dispNum(sheetPay),
+      dispNum(diff),
+      matchLabel(diff),
     ];
 
     dlDataRows.push([...origValues, ...engineValues]);
@@ -263,12 +276,11 @@ export function exportComparisonT2T3(
     'Target Smx',
     'Counted Revenue',
     'Conf+Coll Revenue',
-    'Team Incentive',
+    'Total Incentive',           // combined Team + Self (collapsed from two columns per request)
     'Prov Base',
     'Prov Payable Incentive',
     'Conf Base',
     'Conf Payable Incentive',
-    'Self Incentive',
     'Engine FY Payable',
     'Engine FY Cash (80%)',
     'Sheet FY Payable',
@@ -307,21 +319,21 @@ export function exportComparisonT2T3(
         const tier = bc?.tier || '';
         const smxLabel = tier === 'T2' ? '4x' : tier === 'T3' ? '3x' : 'no target';
 
+        const totalIncentive = bc ? (bc.teamPayable || 0) + (bc.selfPayable || 0) : NaN;
         const engineValues = [
-          bc ? round(bc.teamTarget) : '',
+          bc ? dispNum(bc.teamTarget) : '-',
           smxLabel,
-          round(countedDeals.reduce((s, d) => s + d.revenue, 0)),
-          round(confCollDeals.reduce((s, d) => s + d.revenue, 0)),
-          bc ? round(bc.teamPayable) : '-',
-          bc ? round(bc.selfProvBase) : '',
-          bc ? round(bc.selfProvIncentive) : '',
-          bc ? round(bc.selfConfBase) : '',
-          bc ? round(bc.selfConfIncentive) : '',
-          bc ? round(bc.selfPayable) : '',
-          '',
-          '',
-          '',
-          '',
+          dispNum(countedDeals.reduce((s, d) => s + d.revenue, 0)),
+          dispNum(confCollDeals.reduce((s, d) => s + d.revenue, 0)),
+          dispNum(totalIncentive),               // Team + Self combined
+          bc ? dispNum(bc.selfProvBase) : '-',
+          bc ? dispNum(bc.selfProvIncentive) : '-',
+          bc ? dispNum(bc.selfConfBase) : '-',
+          bc ? dispNum(bc.selfConfIncentive) : '-',
+          '-',
+          '-',
+          '-',
+          '-',
           `Block ${bi + 1}`,
         ];
         rmDataRows.push([...origValues, ...engineValues]);
@@ -337,24 +349,24 @@ export function exportComparisonT2T3(
       const summaryOrig = rmOrigHeaders.map((h) => {
         if (h === 'Employee Code') return code;
         if (h === 'Full Name') return rm?.name || '';
-        return '— TOTAL —';
+        return ' -  TOTAL  - ';
       });
+      const totalIncentiveSum = calc ? (calc.teamPayable || 0) + (calc.selfPayable || 0) : NaN;
       const summaryEngine = [
-        '',
-        '',
-        round(countedDeals.reduce((s, d) => s + d.revenue, 0)),
-        round(confCollDeals.reduce((s, d) => s + d.revenue, 0)),
-        calc ? round(calc.teamPayable) : '',
-        '',
-        calc ? round(calc.selfProvIncentive) : '',
-        '',
-        calc ? round(calc.selfConfIncentive) : '',
-        calc ? round(calc.selfPayable) : '',
-        calc ? round(calc.fyPayable) : '',
-        engCash,
-        sheetFyPay,
-        diff,
-        matchLabel(diff, 300),
+        '-',
+        '-',
+        dispNum(countedDeals.reduce((s, d) => s + d.revenue, 0)),
+        dispNum(confCollDeals.reduce((s, d) => s + d.revenue, 0)),
+        dispNum(totalIncentiveSum),            // Team + Self combined
+        '-',
+        calc ? dispNum(calc.selfProvIncentive) : '-',
+        '-',
+        calc ? dispNum(calc.selfConfIncentive) : '-',
+        calc ? dispNum(calc.fyPayable) : '-',
+        dispNum(engCash),
+        dispNum(sheetFyPay),
+        dispNum(diff),
+        matchLabel(diff),
       ];
       rmDataRows.push([...summaryOrig, ...summaryEngine]);
     } else {
@@ -369,22 +381,22 @@ export function exportComparisonT2T3(
       const tier = rm?.tier || str(rawRow['Tier']);
       const smxLabel = tier === 'T2' ? '4x' : tier === 'T3' ? '3x' : 'no target';
 
+      const totalIncentiveSingle = calc ? (calc.teamPayable || 0) + (calc.selfPayable || 0) : NaN;
       const engineValues = [
-        calc ? round(calc.teamTarget) : '',
+        calc ? dispNum(calc.teamTarget) : '-',
         smxLabel,
-        round(countedDeals.reduce((s, d) => s + d.revenue, 0)),
-        round(confCollDeals.reduce((s, d) => s + d.revenue, 0)),
-        calc ? round(calc.teamPayable) : '-',
-        calc ? round(calc.selfProvBase) : '',
-        calc ? round(calc.selfProvIncentive) : '',
-        calc ? round(calc.selfConfBase) : '',
-        calc ? round(calc.selfConfIncentive) : '',
-        calc ? round(calc.selfPayable) : '',
-        calc ? round(calc.fyPayable) : '',
-        engCash,
-        sheetFyPay,
-        diff,
-        matchLabel(diff, 300),
+        dispNum(countedDeals.reduce((s, d) => s + d.revenue, 0)),
+        dispNum(confCollDeals.reduce((s, d) => s + d.revenue, 0)),
+        dispNum(totalIncentiveSingle),         // Team + Self combined
+        calc ? dispNum(calc.selfProvBase) : '-',
+        calc ? dispNum(calc.selfProvIncentive) : '-',
+        calc ? dispNum(calc.selfConfBase) : '-',
+        calc ? dispNum(calc.selfConfIncentive) : '-',
+        calc ? dispNum(calc.fyPayable) : '-',
+        dispNum(engCash),
+        dispNum(sheetFyPay),
+        dispNum(diff),
+        matchLabel(diff),
       ];
       rmDataRows.push([...origValues, ...engineValues]);
     }
@@ -432,13 +444,13 @@ export function exportComparisonT2T3(
     const isTeam = dr ? dr.deal.selfTeam === 'Team' : str(rawDeal['Self/Team']).toLowerCase() === 'team';
 
     const engineValues = [
-      isTeam ? '-' : (dr ? round(dr.provShare) : ''),
-      dr ? round(dr.confShare) : '',
-      dr ? round(dr.payable) : '',
-      engCash,
-      sheetPay,
-      diff,
-      matchLabel(diff, 300),
+      isTeam ? '-' : (dr ? dispNum(dr.provShare) : '-'),
+      dr ? dispNum(dr.confShare) : '-',
+      dr ? dispNum(dr.payable) : '-',
+      dispNum(engCash),
+      dispNum(sheetPay),
+      dispNum(diff),
+      matchLabel(diff),
     ];
 
     dlDataRows.push([...origValues, ...engineValues]);
@@ -472,42 +484,48 @@ function buildSummarySheet(
   const matchIdx = allRmHeaders.indexOf('Match');
   const dlMatchIdx = allDlHeaders.indexOf('Match');
 
+  // Three-state label split: Yes (<=5), Close Match (5-300), No (>300)
   const rmRows = rmDataRows.filter((r) => {
     const m = String(r[matchIdx] || '');
-    return m === 'YES' || m === 'NO';
+    return m === 'Yes' || m === 'Close Match' || m === 'No';
   });
-
   const rmTotal = rmRows.length;
-  const rmMatch = rmRows.filter((r) => r[matchIdx] === 'YES').length;
-  const rmMismatch = rmTotal - rmMatch;
+  const rmExact = rmRows.filter((r) => r[matchIdx] === 'Yes').length;
+  const rmClose = rmRows.filter((r) => r[matchIdx] === 'Close Match').length;
+  const rmNo    = rmRows.filter((r) => r[matchIdx] === 'No').length;
 
   const dlTotal = _dlDataRows.length;
-  const dlMatch = _dlDataRows.filter((r) => r[dlMatchIdx] === 'YES').length;
-  const dlMismatch = dlTotal - dlMatch;
+  const dlExact = _dlDataRows.filter((r) => r[dlMatchIdx] === 'Yes').length;
+  const dlClose = _dlDataRows.filter((r) => r[dlMatchIdx] === 'Close Match').length;
+  const dlNo    = _dlDataRows.filter((r) => r[dlMatchIdx] === 'No').length;
 
   const engCashIdx = allRmHeaders.indexOf('Engine FY Cash (80%)');
   const sheetPayIdx = allRmHeaders.indexOf('Sheet FY Payable');
   const rmNzBoth = rmRows.filter(
     (r) => num(r[engCashIdx]) !== 0 && num(r[sheetPayIdx]) !== 0,
   );
-  const rmNzMatch = rmNzBoth.filter((r) => r[matchIdx] === 'YES').length;
+  const rmNzExact = rmNzBoth.filter((r) => r[matchIdx] === 'Yes').length;
+  const rmNzClose = rmNzBoth.filter((r) => r[matchIdx] === 'Close Match').length;
 
   const pct = (n: number, d: number) => (d ? ((n / d) * 100).toFixed(1) : '0');
 
   const summaryData: unknown[][] = [
     ['Metric', 'Value'],
     [],
-    ['— RM Level —', ''],
+    [' -  RM Level  - ', ''],
     ['Total RMs', rmTotal],
-    ['Match (±300)', `${rmMatch} / ${rmTotal} (${pct(rmMatch, rmTotal)}%)`],
-    ['Mismatch', rmMismatch],
+    ['Exact match (±5)', `${rmExact} / ${rmTotal} (${pct(rmExact, rmTotal)}%)`],
+    ['Close match (5-300)', `${rmClose} / ${rmTotal} (${pct(rmClose, rmTotal)}%)`],
+    ['Mismatch (>300)', `${rmNo} / ${rmTotal} (${pct(rmNo, rmTotal)}%)`],
     ['Non-Zero Both Sides', rmNzBoth.length],
-    ['Non-Zero Match', `${rmNzMatch} / ${rmNzBoth.length} (${pct(rmNzMatch, rmNzBoth.length)}%)`],
+    ['Non-Zero Exact', `${rmNzExact} / ${rmNzBoth.length} (${pct(rmNzExact, rmNzBoth.length)}%)`],
+    ['Non-Zero Close', `${rmNzClose} / ${rmNzBoth.length} (${pct(rmNzClose, rmNzBoth.length)}%)`],
     [],
-    ['— Deal Level —', ''],
+    [' -  Deal Level  - ', ''],
     ['Total Deals', dlTotal],
-    ['Match (±300)', `${dlMatch} / ${dlTotal} (${pct(dlMatch, dlTotal)}%)`],
-    ['Mismatch', dlMismatch],
+    ['Exact match (±5)', `${dlExact} / ${dlTotal} (${pct(dlExact, dlTotal)}%)`],
+    ['Close match (5-300)', `${dlClose} / ${dlTotal} (${pct(dlClose, dlTotal)}%)`],
+    ['Mismatch (>300)', `${dlNo} / ${dlTotal} (${pct(dlNo, dlTotal)}%)`],
   ];
 
   const sumWs = XLSX.utils.aoa_to_sheet(summaryData);

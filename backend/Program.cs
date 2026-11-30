@@ -1,4 +1,5 @@
 using IncentiveTool.Api.Excel;
+using IncentiveTool.Api.Services;
 using QuestPDF.Drawing;
 using QuestPDF.Infrastructure;
 
@@ -37,6 +38,10 @@ builder.Services.AddControllers().AddJsonOptions(o =>
     o.JsonSerializerOptions.PropertyNamingPolicy = null;
 });
 builder.Services.AddSingleton<ExcelSheetReader>();
+builder.Services.AddSingleton<PdfCache>();
+builder.Services.AddSingleton<SentLedger>();
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<SendGridApiClient>();
 
 // CORS origin(s) for the deployed frontend, comma-separated. Defaults to the local
 // Vite dev server so `dotnet run` works out of the box in development.

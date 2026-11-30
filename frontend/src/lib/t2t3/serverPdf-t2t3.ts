@@ -22,11 +22,11 @@ async function post(path: string, body: unknown): Promise<Blob> {
   return res.blob();
 }
 
-export async function downloadServerPdf(rm: Rm): Promise<void> {
+export async function downloadServerPdf(rm: Rm, onProgress?: (p: ZipProgress) => void): Promise<void> {
   if (rm.blocks && rm.blocks.length > 0) {
     throw new Error('Server PDF not available for promoted employees. Use HTML download instead.');
   }
-  const blob = await postWithRetry('/api/pdf/single', { rm, tier: 't2t3' });
+  const blob = await postWithRetry('/api/pdf/single', { rm, tier: 't2t3' }, onProgress);
   saveAs(blob, `${rm.empCode}_${rm.calc.ddShort}DD.pdf`);
 }
 
@@ -38,17 +38,39 @@ function stamp(): string {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 }
 
-async function postWithRetry(path: string, body: unknown): Promise<Blob> {
+async function postWithRetry(path: string, body: unknown, onProgress?: (p: ZipProgress) => void): Promise<Blob> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= RETRIES; attempt++) {
     try {
+      if (attempt > 0) {
+        onProgress?.({ message: `Retrying  -  attempt ${attempt + 1} of ${RETRIES + 1}`, detail: 'the PDF server may still be waking up' });
+      }
       return await post(path, body);
     } catch (e) {
       lastError = e;
-      await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
+      if (attempt < RETRIES) {
+        const waitMs = 3000 * (attempt + 1);
+        onProgress?.({
+          message: `Server not ready  -  waiting ${Math.round(waitMs / 1000)}s before retry`,
+          detail: 'Render dynos take ~30s to cold-start; please keep this tab open',
+        });
+        await new Promise((r) => setTimeout(r, waitMs));
+      }
     }
   }
   throw lastError;
+}
+
+function uniqueName(zip: JSZip, name: string): string {
+  if (!zip.file(name)) return name;
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  for (let n = 2; n < 1000; n++) {
+    const candidate = `${stem}_${n}${ext}`;
+    if (!zip.file(candidate)) return candidate;
+  }
+  return `${stem}_${Date.now()}${ext}`;
 }
 
 function formatEta(ms: number): string {
@@ -64,10 +86,17 @@ export interface ZipProgress {
   detail?: string;
 }
 
-export async function downloadServerPdfZip(rms: Rm[], onProgress?: (progress: ZipProgress) => void): Promise<number> {
+export interface ZipResult {
+  parts: number;
+  generated: number;
+  skippedPromo: string[];
+}
+
+export async function downloadServerPdfZip(rms: Rm[], onProgress?: (progress: ZipProgress) => void): Promise<ZipResult> {
   const nonPromo = rms.filter(rm => !rm.blocks || rm.blocks.length === 0);
-  if (nonPromo.length < rms.length) {
-    console.warn(`Skipping ${rms.length - nonPromo.length} promo employee(s) from server PDF — use HTML export for those.`);
+  const skippedPromo = rms.filter(rm => rm.blocks && rm.blocks.length > 0).map(rm => rm.empCode);
+  if (skippedPromo.length > 0) {
+    console.warn(`Skipping ${skippedPromo.length} promo employee(s) from server PDF  -  use HTML export for those: ${skippedPromo.join(', ')}`);
   }
   if (nonPromo.length === 0) {
     throw new Error('All selected employees are promoted. Use HTML export instead.');
@@ -76,8 +105,8 @@ export async function downloadServerPdfZip(rms: Rm[], onProgress?: (progress: Zi
 
   if (nonPromo.length <= BATCH_SIZE) {
     onProgress?.({ message: 'Generating PDFs…' });
-    saveAs(await postWithRetry('/api/pdf/zip', { rms: nonPromo, tier: 't2t3' }), `incentive_t2t3_pdfs_${ts}.zip`);
-    return 1;
+    saveAs(await postWithRetry('/api/pdf/zip', { rms: nonPromo, tier: 't2t3' }, onProgress), `incentive_t2t3_pdfs_${ts}.zip`);
+    return { parts: 1, generated: nonPromo.length, skippedPromo };
   }
 
   let part = new JSZip();
@@ -109,11 +138,14 @@ export async function downloadServerPdfZip(rms: Rm[], onProgress?: (progress: Zi
           .join(' · '),
       });
 
-      const batch = await JSZip.loadAsync(await postWithRetry('/api/pdf/zip', { rms: nonPromo.slice(i, i + BATCH_SIZE), tier: 't2t3' }));
+      const batch = await JSZip.loadAsync(await postWithRetry('/api/pdf/zip', { rms: nonPromo.slice(i, i + BATCH_SIZE), tier: 't2t3' }, onProgress));
       for (const name of Object.keys(batch.files)) {
         const data = await batch.files[name].async('uint8array');
         if (partBytes + data.length > MAX_PART_BYTES) await flush();
-        part.file(name, data, { compression: 'STORE' });
+        // JSZip's internal map is name-keyed: a duplicate filename (duplicate empCode in
+        // the input) silently overwrites the earlier entry. Append a numeric suffix so
+        // both copies survive and the user can see the collision.
+        part.file(uniqueName(part, name), data, { compression: 'STORE' });
         partBytes += data.length;
       }
     }
@@ -128,5 +160,5 @@ export async function downloadServerPdfZip(rms: Rm[], onProgress?: (progress: Zi
     }
     throw e;
   }
-  return savedParts;
+  return { parts: savedParts, generated: nonPromo.length, skippedPromo };
 }
