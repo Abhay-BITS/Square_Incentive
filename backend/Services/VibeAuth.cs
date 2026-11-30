@@ -138,7 +138,14 @@ public static class VibeAuth
                 log.LogWarning("Refused {Method} {Path} for employee {Emp} (not in ALLOWED_EMPLOYEE_IDS)",
                     ctx.Request.Method, path, user.EmployeeId);
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-                await ctx.Response.WriteAsJsonAsync(new { success = false, error = "You don't have access to this tool." });
+                // Show the person their own numeric CRM employee ID, so it can be added to
+                // ALLOWED_EMPLOYEE_IDS (the CRM pass carries this ID, not the SQY code).
+                await ctx.Response.WriteAsJsonAsync(new
+                {
+                    success = false,
+                    error = $"You don't have access to this tool. Your CRM employee ID is {user.EmployeeId}; ask the incentive team to add it.",
+                    employeeId = user.EmployeeId,
+                });
                 return;
             }
 
