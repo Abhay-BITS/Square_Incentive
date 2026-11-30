@@ -14,7 +14,7 @@ export default function HomePage() {
     <div className="app-shell">
       <nav className="top-nav">
         <div className="brand">
-          <img className="brand-logo" src="/logo.png" alt="Square Yards" />
+          <img className="brand-logo" src={`${import.meta.env.BASE_URL}logo.png`} alt="Square Yards" />
           <span className="brand-name">Incentive PDF Tool</span>
           <span className="brand-sub">for Primary Sales</span>
         </div>

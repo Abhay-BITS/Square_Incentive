@@ -1,7 +1,7 @@
+import { apiFetch } from './http';
 // Tier-agnostic helpers for the SendGrid preflight / reconciliation / ledger APIs.
 // Used by both T0/T1 and T2/T3 SendPages; keeps the surface area small and typed.
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://square-incentive.onrender.com';
 
 export type SuppressionKind = 'bounces' | 'blocks' | 'invalid_emails' | 'spam_reports';
 
@@ -18,7 +18,7 @@ export interface PreflightResult {
 
 export async function preflightSuppressions(emails: string[]): Promise<PreflightResult> {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/email/preflight`, {
+    const res = await apiFetch(`/api/email/preflight`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ Emails: emails }),
@@ -61,7 +61,7 @@ export async function reconcileDelivery(
   filters?: { subjectContains?: string; toContains?: string },
 ): Promise<ReconcileResult> {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/email/reconcile`, {
+    const res = await apiFetch(`/api/email/reconcile`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -88,7 +88,7 @@ export interface LedgerResult { ddShort: string; count: number; entries: LedgerE
 export async function fetchLedger(ddShort: string): Promise<LedgerResult | null> {
   if (!ddShort) return null;
   try {
-    const res = await fetch(`${API_BASE_URL}/api/email/ledger/${encodeURIComponent(ddShort)}`);
+    const res = await apiFetch(`/api/email/ledger/${encodeURIComponent(ddShort)}`);
     if (!res.ok) return null;
     return (await res.json()) as LedgerResult;
   } catch {
@@ -114,7 +114,7 @@ export async function removeSendGridSuppressions(emails: string[], excludeKinds?
   const list = emails.filter((e) => e && e.includes('@'));
   if (list.length === 0) return null;
   try {
-    const res = await fetch(`${API_BASE_URL}/api/email/suppressions/remove`, {
+    const res = await apiFetch(`/api/email/suppressions/remove`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ Emails: list, ExcludeKinds: excludeKinds && excludeKinds.length > 0 ? excludeKinds : undefined }),
@@ -137,7 +137,7 @@ export interface LedgerRemoveResult { ddShort: string; removed: number; remainin
 export async function removeFromLedger(ddShort: string, empCodes: string[]): Promise<LedgerRemoveResult | null> {
   if (!ddShort || empCodes.length === 0) return null;
   try {
-    const res = await fetch(`${API_BASE_URL}/api/email/ledger/${encodeURIComponent(ddShort)}/remove`, {
+    const res = await apiFetch(`/api/email/ledger/${encodeURIComponent(ddShort)}/remove`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ EmpCodes: empCodes }),
@@ -156,7 +156,7 @@ export async function pingHealth(timeoutMs = 45000): Promise<boolean> {
   const ctrl = new AbortController();
   const to = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${API_BASE_URL}/api/health`, { signal: ctrl.signal });
+    const res = await apiFetch(`/api/health`, { signal: ctrl.signal });
     return res.ok;
   } catch {
     return false;

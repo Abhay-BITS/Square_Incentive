@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchLedger, pingHealth, preflightSuppressions, removeFromLedger, removeSendGridSuppressions, type PreflightEntry } from './emailOps';
+import { askConfirm } from './confirmDialog';
 
 // Shared-between-tiers "send cycle" hook. Encapsulates sent/failed/via sets, counters,
 // handleSend/handleSendOne/handlePause/handleClearSent, pre-flight suppression check,
@@ -360,7 +361,7 @@ export function useSendCycle<R extends SendableRm>(opts: UseSendCycleOptions<R>)
       emails = Array.from(suppressedSet);
     }
     const excludeMsg = exclude.size > 0 ? `\n\nSkipping: ${Array.from(exclude).join(', ')}` : '';
-    const ok = confirm(
+    const ok = await askConfirm(
       `Remove ${emails.length} recipient(s) from SendGrid's suppression lists?\n\n`
       + `Each address is removed from bounces, blocks, invalid_emails, and spam_reports${exclude.size > 0 ? ' (except the skipped kinds below)' : ''}.${excludeMsg}\n\n`
       + `After this, next send will attempt real SMTP delivery. If any address is still truly invalid, it will bounce again and get re-suppressed automatically.\n\n`
@@ -398,8 +399,8 @@ export function useSendCycle<R extends SendableRm>(opts: UseSendCycleOptions<R>)
     }
   }, [suppressedSet, toast]);
 
-  const handleClearSent = useCallback(() => {
-    if (!confirm('Clear the sent tracking for this cycle? This does NOT unsend any emails and will NOT remove the backend ledger (which will re-seed on refresh).')) return;
+  const handleClearSent = useCallback(async () => {
+    if (!(await askConfirm('Clear the sent tracking for this cycle? This does NOT unsend any emails and will NOT remove the backend ledger (which will re-seed on refresh).'))) return;
     setSentSet(new Set());
     setFailedMap(new Map());
     setViaMap(new Map());

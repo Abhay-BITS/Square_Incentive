@@ -1,11 +1,11 @@
 import { saveAs } from 'file-saver';
 import JSZip from 'jszip';
 import type { Rm } from './engine-t2t3.js';
+import { apiFetch } from '../http';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://square-incentive.onrender.com';
 
 async function post(path: string, body: unknown): Promise<Blob> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const res = await apiFetch(`${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

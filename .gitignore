@@ -36,3 +36,6 @@ Incentive_PDF_Tool.html
 
 # Edge case tests
 edge_case_tests/
+
+# Frontend build copied into the backend for single-server hosting
+backend/wwwroot/

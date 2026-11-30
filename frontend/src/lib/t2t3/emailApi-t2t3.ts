@@ -1,7 +1,7 @@
 import type { Rm } from './engine-t2t3.js';
 import { generateEmailHtml } from './engine-t2t3.js';
+import { apiFetch } from '../http';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://square-incentive.onrender.com';
 
 function isPromo(rm: Rm): boolean {
   return Array.isArray(rm.blocks) && rm.blocks.length > 0;
@@ -73,7 +73,7 @@ export async function sendEmail(
     }
     if (fromEmail) payload.FromEmail = fromEmail;
     if (fromName) payload.FromName = fromName;
-    const res = await fetch(`${API_BASE_URL}/api/email/send`, {
+    const res = await apiFetch(`/api/email/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -119,7 +119,7 @@ export async function sendTestEmail(
     if (fromEmail) payload.FromEmail = fromEmail;
     if (fromName) payload.FromName = fromName;
     if (ccEmails && ccEmails.length > 0) payload.CcEmails = ccEmails;
-    const res = await fetch(`${API_BASE_URL}/api/email/test-send`, {
+    const res = await apiFetch(`/api/email/test-send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -133,7 +133,7 @@ export async function sendTestEmail(
 
 export async function testSmtp(smtpUser: string, smtpPass: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/email/test`, {
+    const res = await apiFetch(`/api/email/test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ SmtpUser: smtpUser, SmtpPass: smtpPass }),

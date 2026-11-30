@@ -85,7 +85,11 @@ export default function PreviewPage() {
 
   function copyText() {
     if (!activeRm) return;
-    navigator.clipboard.writeText(generatePlainText(activeRm)).then(() => toast('Plain text copied', 'success'));
+    const text = generatePlainText(activeRm);
+    Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(
+      () => toast('Plain text copied', 'success'),
+      () => toast('Copying is blocked here. Please download the HTML instead.', 'err'),
+    );
   }
 
   return (
