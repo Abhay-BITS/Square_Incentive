@@ -869,15 +869,13 @@ function getHeroConf(rm, c, T, month) {
   const monthUp = month.toUpperCase();
   if (c.overallScenario === 'positive') {
     const cashDue = c.dueForRelease;
-    // ESOP = 20% of this year's payable. Only the cash side is netted against
-    // Already Paid, so ESOP is never derived from the cash Due.
-    const esopForDue = c.fyEsopPayable;
+    const esopForDue = cashDue * 0.25;
     const totalForCycle = cashDue + esopForDue;
     return {
       bg: T.GREEN_SOFT, border: T.GREEN,
       label: 'YOUR ' + monthUp + ' DOLLAR DAY INCENTIVE',
       big: fmtINRnoSym(totalForCycle),
-      formula: fmtINR(totalForCycle) + ' = ' + fmtINR(cashDue) + ' (Cash in bank) + ' + fmtINR(esopForDue) + ' (ESOP, 20% of this year\'s incentive)',
+      formula: fmtINR(totalForCycle) + ' = ' + fmtINR(cashDue) + ' (Cash in bank, 80%) + ' + fmtINR(esopForDue) + ' (ESOP, 20%)',
     };
   }
   if (c.overallScenario === 'held_pip') {
@@ -1890,20 +1888,20 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
   let step10Html = '';
   if (c.dueForRelease > 0) {
     const cashThisCycle = c.dueForRelease;
-    const esopThisCycle = c.fyEsopPayable;  // 20% of this year's payable (same as the PDF)
+    const esopThisCycle = cashThisCycle * 0.25;
     step10Html = sectionH(nextNo(), 'This Dollar Day disbursement') + `<tr><td style="padding: 4px 0 20px 0;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse: collapse; margin-top: 10px;">
         <tr>
           <td width="49%" style="background: ${T.GREEN_SOFT}; border: 1px solid ${T.GREEN}; border-radius: 6px; padding: 16px; text-align: center;">
             <div style="font-family: ${T.FONT}; font-size: 10.5px; color: ${T.GREEN_DEEP}; font-weight: 700; letter-spacing: 0.8px; margin-bottom: 4px;">CASH IN BANK</div>
             <div style="font-family: ${T.MONO}; font-size: 22px; font-weight: 700; color: ${T.GREEN_DEEP};">${fmtINR(cashThisCycle)}</div>
-            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">Your Due amount</div>
+            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">80% of total incentive</div>
           </td>
           <td width="2%"></td>
           <td width="49%" style="background: #FFFBEB; border: 1px solid ${T.ORANGE}; border-radius: 6px; padding: 16px; text-align: center;">
             <div style="font-family: ${T.FONT}; font-size: 10.5px; color: ${T.ORANGE_DEEP}; font-weight: 700; letter-spacing: 0.8px; margin-bottom: 4px;">ESOP</div>
             <div style="font-family: ${T.MONO}; font-size: 22px; font-weight: 700; color: ${T.ORANGE_DEEP};">${fmtINR(esopThisCycle)}</div>
-            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">20% of this year's incentive</div>
+            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">20% of total incentive</div>
           </td>
         </tr>
       </table>
@@ -1921,8 +1919,8 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
           <td width="2%"></td>
           <td width="49%" style="background: ${T.NAVY_SOFT}; border: 1px solid ${T.BORDER_STRONG}; border-radius: 6px; padding: 16px; text-align: center;">
             <div style="font-family: ${T.FONT}; font-size: 10.5px; color: ${T.MUTED}; font-weight: 700; letter-spacing: 0.8px; margin-bottom: 4px;">ESOP</div>
-            <div style="font-family: ${T.MONO}; font-size: 22px; font-weight: 700; color: ${T.MUTED};">${fmtINR(c.fyEsopPayable)}</div>
-            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">20% of this year's incentive</div>
+            <div style="font-family: ${T.MONO}; font-size: 22px; font-weight: 700; color: ${T.MUTED};">₹0</div>
+            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">${zeroNote}</div>
           </td>
         </tr>
       </table>
@@ -2125,7 +2123,7 @@ function generatePlainText(rm) {
     lines.push(`Deals from ${rangeLabel} considered.`);
     lines.push('');
     if (c.overallScenario === 'positive') {
-      lines.push(`This-cycle cash in bank = ${fmtINR(c.dueForRelease)} (Due Incentive); ESOP = ${fmtINR(c.fyEsopPayable)} (20% of this year's incentive)`);
+      lines.push(`This-cycle cash in bank = ${fmtINR(c.dueForRelease)} (Due Incentive); ESOP = ${fmtINR(c.dueForRelease * 0.25)} (reverse-calc from cash)`);
     } else if (c.overallScenario === 'held_pip') {
       lines.push(`Held pending PIP clearance: ${fmtINR(c.due)}`);
     } else {

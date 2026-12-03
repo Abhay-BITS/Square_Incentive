@@ -237,14 +237,13 @@ public class RendererT2T3
     void Hero(ColumnDescriptor body)
     {
         var up = month.ToUpper();
-        // ESOP = 20% of this year's payable; only the cash side is netted against Already Paid.
-        double due = c.Num("dueForRelease"), esop = c.Num("fyEsopPayable"), total = due + esop;
+        double due = c.Num("dueForRelease"), esop = due * 0.25, total = due + esop;
         string bg = NAVY_SOFT, border = NAVY, label = $"YOUR {up} DOLLAR DAY INCENTIVE", big = "0", formula = "";
         switch (scenario)
         {
             case "positive":
                 bg = GREEN_SOFT; border = GREEN; big = Fmt.InrNoSym(total);
-                formula = $"{Fmt.Inr(total)} = {Fmt.Inr(due)} (Cash in bank) + {Fmt.Inr(esop)} (ESOP, 20% of this year's incentive)"; break;
+                formula = $"{Fmt.Inr(total)} = {Fmt.Inr(due)} (Cash in bank, 80%) + {Fmt.Inr(esop)} (ESOP, 20%)"; break;
             case "held_pip":
                 bg = AMBER_SOFT; border = ORANGE;
                 formula = "₹0 disbursed this Dollar Day. See Step 8 for the held amount."; break;
@@ -946,8 +945,9 @@ public class RendererT2T3
         double cash = c.Num("dueForRelease");
         bool zero = cash <= 0;
         string note = c.Num("due") > 0 && c.Bool("hasPip") ? "Held, PIP active" : "No disbursement this cycle";
-        // ESOP = 20% of this year's payable (the Breakup table's fyEsopPayable). Only the cash
-        // side is netted against Already Paid, so ESOP is never derived from the cash Due.
+        // ESOP is the FY-wide 20% accrual (matches the Breakup table's fyEsopPayable).
+        // The old `cash * 0.25` only matched when Already Paid + back-year totals were zero;
+        // on any recurring-cycle RM it diverged from the Breakup row inside the same PDF.
         double esop = c.Num("fyEsopPayable");
         SectionH(s, NextNo(), "This Dollar Day disbursement");
         s.Item().PaddingTop(10).ShowEntire().Column(b =>
@@ -958,14 +958,14 @@ public class RendererT2T3
                 {
                     k.Item().AlignCenter().Text("CASH IN BANK").Bold().FontSize(P(10.5)).FontColor(zero ? MUTED : GREEN_DEEP).LetterSpacing(0.08f);
                     k.Item().PaddingTop(4).AlignCenter().Text(Fmt.Inr(cash)).FontFamily(MONO).Bold().FontSize(P(22)).FontColor(zero ? MUTED : GREEN_DEEP);
-                    k.Item().PaddingTop(4).AlignCenter().Text(zero ? note : "Your Due amount").FontSize(P(11)).FontColor(INK_SOFT);
+                    k.Item().PaddingTop(4).AlignCenter().Text(zero ? note : "80% of total incentive").FontSize(P(11)).FontColor(INK_SOFT);
                 });
                 r.ConstantItem(P(14));
                 r.RelativeItem().Background(zero ? NAVY_SOFT : "#FFFBEB").Border(1).BorderColor(zero ? BORDER_STRONG : ORANGE).Padding(P(16)).Column(k =>
                 {
                     k.Item().AlignCenter().Text("ESOP").Bold().FontSize(P(10.5)).FontColor(zero ? MUTED : ORANGE_DEEP).LetterSpacing(0.08f);
                     k.Item().PaddingTop(4).AlignCenter().Text(Fmt.Inr(esop)).FontFamily(MONO).Bold().FontSize(P(22)).FontColor(zero ? MUTED : ORANGE_DEEP);
-                    k.Item().PaddingTop(4).AlignCenter().Text("20% of this year's incentive").FontSize(P(11)).FontColor(INK_SOFT);
+                    k.Item().PaddingTop(4).AlignCenter().Text(zero ? note : "20% of total incentive").FontSize(P(11)).FontColor(INK_SOFT);
                 });
             });
         });
