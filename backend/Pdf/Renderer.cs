@@ -727,10 +727,10 @@ public class Renderer
         double cash = c.Num("dueForRelease");
         bool zero = cash <= 0;
         string note = c.Num("due") > 0 && !rm.Bool("hasCrm") ? "Held until CRM approval" : "No disbursement this cycle";
-        // ESOP is the FY-wide 20% accrual (matches the Breakup table's fy27EsopPayable).
-        // The old `cash * 0.25` only matched when Already Paid + back-year totals were zero;
-        // on any recurring-cycle RM it diverged from the Breakup row inside the same PDF.
-        double esop = c.Num("fy27EsopPayable");
+        // ESOP for this Dollar Day = 25% of the cash paid this Dollar Day, so cash is 80% and
+        // ESOP 20% of what is disbursed this cycle. Same rule as the preview, the headline and
+        // the original HTML tools. (Not the year's 20% accrual: that is the Breakup table.)
+        double esop = cash * 0.25;
         SectionH(s, NextNo(), "This Dollar Day disbursement");
         s.Item().PaddingTop(10).ShowEntire().Column(b =>
         {
