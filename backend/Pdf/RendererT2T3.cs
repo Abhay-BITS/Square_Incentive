@@ -926,8 +926,8 @@ public class RendererT2T3
     {
         if (c.Num("due") <= 0)
         {
-            SectionH(s, NextNo(), "PIP release check - not applicable");
-            ColorBox(s, NAVY_SOFT, MUTED, "The PIP check only matters when the Due amount is above ₹0. Your Due amount is not positive this cycle, so nothing is disbursed regardless of PIP status.");
+            SectionH(s, NextNo(), "PIP release check, not applicable");
+            ColorBox(s, NAVY_SOFT, MUTED, "The PIP check only matters when the Due amount is above ₹0. Your Due amount is not positive this cycle.");
             tail?.Invoke(s);
             return;
         }
@@ -935,7 +935,7 @@ public class RendererT2T3
         if (!c.Bool("hasPip"))
             ColorBox(s, GREEN_SOFT, GREEN, "**Released ✓.** You are not on PIP, so the Due amount disburses this Dollar Day.");
         else
-            ColorBox(s, AMBER_SOFT, ORANGE, $"<<Incentive Held>> pending PIP clearance.\nYour Due Incentive of **{Fmt.Inr(c.Num("due"))}** will release automatically once the PIP is cleared.\n\n<<Note ->> We reward leaders who keep their teams performing every month. This incentive is designed to recognise steady performance over time, not a single good period.");
+            ColorBox(s, AMBER_SOFT, ORANGE, $"<<Incentive Held>> you are currently on PIP.\nYour Due Incentive of **{Fmt.Inr(c.Num("due"))}** will release once your PIP status is cleared.\n\n<<Note ->> We reward leaders who keep their teams performing every month. This incentive is designed to recognise steady performance over time, not a single good period.");
         tail?.Invoke(s);
     });
 
@@ -944,7 +944,7 @@ public class RendererT2T3
     {
         double cash = c.Num("dueForRelease");
         bool zero = cash <= 0;
-        string note = c.Num("due") > 0 && c.Bool("hasPip") ? "Held pending PIP clearance" : "No disbursement this cycle";
+        string note = c.Num("due") > 0 && c.Bool("hasPip") ? "Held, PIP active" : "No disbursement this cycle";
         // ESOP is the FY-wide 20% accrual (matches the Breakup table's fyEsopPayable).
         // The old `cash * 0.25` only matched when Already Paid + back-year totals were zero;
         // on any recurring-cycle RM it diverged from the Breakup row inside the same PDF.

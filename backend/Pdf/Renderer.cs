@@ -716,9 +716,9 @@ public class Renderer
         }
         SectionH(s, NextNo(), "CRM release check");
         if (rm.Bool("hasCrm"))
-            ColorBox(s, GREEN_SOFT, GREEN, "**Release ✓.** You have a CRM-approved deal in the T-1 or T month (T = Dollar Day month), so the Due amount disburses this Dollar Day.");
+            ColorBox(s, GREEN_SOFT, GREEN, "**Release ✓.** You have a CRM-approved deal in the current month or previous month, so the Due amount disburses this Dollar Day.");
         else
-            ColorBox(s, AMBER_SOFT, ORANGE, $"<<Incentive Held>> as you don't have a CRM-approved deal in the T-1 or T month (T = Dollar Day month).\nYour Due Incentive of **{Fmt.Inr(c.Num("due"))}** will release automatically the next qualifying month.\n\n<<Note ->> We reward RMs who show up and perform every month. This incentive is designed to recognise steady performance over time, not a single good period.");
+            ColorBox(s, AMBER_SOFT, ORANGE, $"<<Incentive Held>> as you don't have a CRM-approved deal in the current month or previous month.\nYour Due Incentive of **{Fmt.Inr(c.Num("due"))}** will release automatically the next qualifying month.\n\n<<Note ->> We reward RMs who show up and perform every month. This incentive is designed to recognise steady performance over time, not a single good period.");
         tail?.Invoke(s);
     });
 
