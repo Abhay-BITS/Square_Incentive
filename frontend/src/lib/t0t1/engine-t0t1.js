@@ -618,12 +618,10 @@ function calculateIncentive(rm) {
   // 'cash' now = the cash-only Due (Due itself already represents cash). 'esop' comes from FY27 only.
   const cash = dueForRelease;  // Due is cash-only by construction
   const equity = 0;            // legacy field, kept as 0 - no ESOP in Due
-  // Reverse-calculated Total ESOP for top-level summary
-  // Total Cash Incentive = FY27 Cash + Prior Cash = cumulativeCash
-  // Total Incentive = cumulativeCash / 0.80
-  // Total ESOP = Total Incentive * 0.20 = cumulativeCash * 0.25
-  const totalIncentiveOverall = cumulativeCash / 0.80;
-  const totalEsopOverall = cumulativeCash * 0.25;
+  // Overall totals, same as T2/T3: ESOP is 20% of this year's payable only
+  // (prior-period amounts are cash-only).
+  const totalIncentiveOverall = fy27Payable + backYearTotal;
+  const totalEsopOverall = fy27EsopPayable;
 
   let overallScenario;
   // Match T2/T3: "no deals this FY" is its own scenario regardless of prior-period
@@ -707,18 +705,18 @@ function generateEmailHtml(rm) {
 
 function getHeroConf(rm, c, T, month) {
   const monthUp = month.toUpperCase();
-  // Hero shows Total Incentive with 80/20 Cash+ESOP breakdown. Cash = Due (cash-only). ESOP reverse-calc'd.
+  // Hero: Cash in bank (the Due) + ESOP (20% of this year's payable).
   if (c.overallScenario === 'positive' || c.overallScenario === 'provisional_only') {
-    // Hero shows Total Incentive for this cycle = Due (cash) + reverse-calc'd ESOP
-    // Total Incentive = cash_due / 0.80 ; ESOP portion = cash_due * 0.25
     const cashDue = c.dueForRelease;
-    const esopForDue = cashDue * 0.25;
+    // ESOP = 20% of this year's payable. Only the cash side is netted against
+    // Already Paid, so ESOP is never derived from the cash Due.
+    const esopForDue = c.fy27EsopPayable;
     const totalForCycle = cashDue + esopForDue;
     return {
       bg: T.GREEN_SOFT, border: T.GREEN,
       label: 'YOUR ' + monthUp + ' DOLLAR DAY INCENTIVE',
       big: fmtINRnoSym(totalForCycle),
-      formula: fmtINR(totalForCycle) + ' = ' + fmtINR(cashDue) + ' (Cash in bank, 80%) + ' + fmtINR(esopForDue) + ' (ESOP, 20%)',
+      formula: fmtINR(totalForCycle) + ' = ' + fmtINR(cashDue) + ' (Cash in bank) + ' + fmtINR(esopForDue) + ' (ESOP, 20% of this year\'s incentive)',
     };
   }
   if (c.overallScenario === 'held_no_crm') {
@@ -1438,20 +1436,20 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
     // Cash disbursed this cycle = Due Incentive (cash-only)
     // Reverse-calc'd Total Incentive for this disbursement = Due / 0.80
     const cashThisCycle = c.dueForRelease;
-    const esopThisCycle = cashThisCycle * 0.25;
+    const esopThisCycle = c.fy27EsopPayable;  // 20% of this year's payable (same as the PDF)
     step7Html = sectionH(nextNo(), 'This Dollar Day disbursement') + `<tr><td style="padding: 4px 0 20px 0;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse: collapse; margin-top: 10px;">
         <tr>
           <td width="49%" style="background: ${T.GREEN_SOFT}; border: 1px solid ${T.GREEN}; border-radius: 6px; padding: 16px; text-align: center;">
             <div style="font-family: ${T.FONT}; font-size: 10.5px; color: ${T.GREEN_DEEP}; font-weight: 700; letter-spacing: 0.8px; margin-bottom: 4px;">CASH IN BANK</div>
             <div style="font-family: ${T.MONO}; font-size: 22px; font-weight: 700; color: ${T.GREEN_DEEP};">${fmtINR(cashThisCycle)}</div>
-            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">80% of total incentive</div>
+            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">Your Due amount</div>
           </td>
           <td width="2%"></td>
           <td width="49%" style="background: #FFFBEB; border: 1px solid ${T.ORANGE}; border-radius: 6px; padding: 16px; text-align: center;">
             <div style="font-family: ${T.FONT}; font-size: 10.5px; color: ${T.ORANGE_DEEP}; font-weight: 700; letter-spacing: 0.8px; margin-bottom: 4px;">ESOP</div>
             <div style="font-family: ${T.MONO}; font-size: 22px; font-weight: 700; color: ${T.ORANGE_DEEP};">${fmtINR(esopThisCycle)}</div>
-            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">20% of total incentive</div>
+            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">20% of this year's incentive</div>
           </td>
         </tr>
       </table>
@@ -1469,8 +1467,8 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
           <td width="2%"></td>
           <td width="49%" style="background: ${T.NAVY_SOFT}; border: 1px solid ${T.BORDER_STRONG}; border-radius: 6px; padding: 16px; text-align: center;">
             <div style="font-family: ${T.FONT}; font-size: 10.5px; color: ${T.MUTED}; font-weight: 700; letter-spacing: 0.8px; margin-bottom: 4px;">ESOP</div>
-            <div style="font-family: ${T.MONO}; font-size: 22px; font-weight: 700; color: ${T.MUTED};">\u20B90</div>
-            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">${zeroNote}</div>
+            <div style="font-family: ${T.MONO}; font-size: 22px; font-weight: 700; color: ${T.MUTED};">${fmtINR(c.fy27EsopPayable)}</div>
+            <div style="font-family: ${T.FONT}; font-size: 11px; color: ${T.INK_SOFT}; margin-top: 4px;">20% of this year's incentive</div>
           </td>
         </tr>
       </table>
@@ -1550,7 +1548,7 @@ function generatePlainText(rm) {
   lines.push(`YTD Salary Cost and deals from ${rangeLabel} considered.`);
   lines.push('');
   if (c.overallScenario === 'positive' || c.overallScenario === 'provisional_only') {
-    lines.push(`This-cycle cash in bank = ${fmtINR(c.dueForRelease)} (Due Incentive); ESOP = ${fmtINR(c.dueForRelease * 0.25)} (reverse-calc from cash)`);
+    lines.push(`This-cycle cash in bank = ${fmtINR(c.dueForRelease)} (Due Incentive); ESOP = ${fmtINR(c.fy27EsopPayable)} (20% of this year's incentive)`);
   } else if (c.overallScenario === 'held_no_crm') {
     lines.push(`Held pending CRM approval: ${fmtINR(c.due)}`);
   } else {
