@@ -367,11 +367,9 @@ public class RendererT2T3
         }
         else
         {
-            var crossNote = Math.Abs(teamConfBase - target) < 0.5
-                ? $"**Exactly at target** - {belowStr} of target applies."
-                : teamConfBase > target
-                    ? $"**Crosses target** by {Fmt.Inr(teamConfBase - target)}"
-                    : $"Revenue is **below target**.";
+            var crossNote = c.Bool("teamCrossed")
+                ? ReachedLine(teamConfBase, target, c.Num("teamYtdCost"), c.Num("teamMultiplier"), belowStr)
+                : $"Revenue is **below target**.";
             Bullets(s,
                 $"**Deals used:** {TcfList(confTeamDeals)} ({confTeamDeals.Count} deal(s))",
                 $"**Eligibility Target:** {Fmt.Inr(target)}",
@@ -521,6 +519,12 @@ public class RendererT2T3
     }
 
     // ---------- Team slab visual ----------
+    // Statement line once the target is reached (same wording as the preview).
+    static string ReachedLine(double b, double target, double ytd, double mult, string low) =>
+        Math.Abs(b - target) < 0.5 ? $"**Exactly at target** - {low} of target applies."
+        : b > target ? $"**Crosses target** by {Fmt.Inr(b - target)}"
+        : $"**Reaches target** at {(b / ytd).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)}× (rounds to {mult}×), so {low} of your actual revenue applies.";
+
     void TeamSlab(ColumnDescriptor s, double target, double rev, double inc, double belowPct, double abovePct, double belowAmt, double aboveAmt)
     {
         string belowStr = $"{belowPct * 100:0.##}%";
@@ -528,7 +532,9 @@ public class RendererT2T3
         double excess = Math.Max(0, rev - target);
 
         int tw, ew; string state;
-        if (Math.Abs(rev - target) < 0.5 && rev > 0) { state = "at_target"; tw = 55; ew = 45; }
+        // Near-miss (target reached only after rounding) is drawn like "at target".
+        bool near = rev > 0 && rev < target && inc > 0;
+        if ((Math.Abs(rev - target) < 0.5 && rev > 0) || near) { state = "at_target"; tw = 55; ew = 45; }
         else if (rev > target) { state = "crosses"; tw = (int)Math.Min(70, Math.Max(25, Math.Round(100 * target / rev))); ew = 100 - tw; }
         else if (rev > 0) { state = "below_target"; tw = 60; ew = 40; }
         else { state = "no_revenue"; tw = 50; ew = 50; }
@@ -580,7 +586,7 @@ public class RendererT2T3
             // Labels
             v.Item().Row(r =>
             {
-                r.RelativeItem(tw).PaddingBottom(3).AlignRight().Text($"ELIGIBILITY TARGET (SMx 4×) · {Fmt.Lakh(target)}").Bold().FontSize(P(10.5)).FontColor(ORANGE_DEEP);
+                r.RelativeItem(tw).PaddingBottom(3).AlignRight().Text($"ELIGIBILITY TARGET (SMx {c.Num("teamMultiplier"):0.##}×) · {Fmt.Lakh(target)}").Bold().FontSize(P(10.5)).FontColor(ORANGE_DEEP);
                 var rl = r.RelativeItem(ew).PaddingBottom(3).AlignRight();
                 if (state is "crosses" or "at_target")
                     rl.Text($"REVENUE · {Fmt.Lakh(rev)}").Bold().FontSize(P(10.5)).FontColor(GREEN_DEEP);
@@ -608,7 +614,7 @@ public class RendererT2T3
                 {
                     if (!leftActive) { t.Span("₹0").FontFamily(MONO).Bold().FontSize(P(11.5)).FontColor(leftText); return; }
                     var leftVal = Math.Min(rev, target);
-                    t.Span($"{belowStr} × {Fmt.Lakh(leftVal)} = ").FontFamily(MONO).FontSize(P(11.5)).FontColor(leftText);
+                    t.Span($"{belowStr} × {(near ? Fmt.Inr(leftVal) : Fmt.Lakh(leftVal))} = ").FontFamily(MONO).FontSize(P(11.5)).FontColor(leftText);
                     t.Span(Fmt.Inr(belowAmt)).FontFamily(MONO).Bold().FontSize(P(11.5)).FontColor(leftText);
                 });
                 r.RelativeItem(ew).AlignCenter().Text(t =>

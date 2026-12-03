@@ -322,7 +322,7 @@ public class Renderer
             Bullets(s, $"**Deals used:** {TcfList(provDeals)} ({provDeals.Count} deals - all Counted, Confirmed, Collected and Logged In stages)",
                 $"**Eligibility Target (SMx 5×):** {Fmt.Inr(target)}",
                 $"**Total Provisional Incentive Deal Revenue:** {SumFormula(provDeals)} = {Fmt.Inr(provBase)}",
-                provBase > target ? $"**Crosses target** by {Fmt.Inr(provBase - target)}" : "**Exactly at target** - 5% of target applies.");
+                ReachedLine(provBase, target, c.Num("ytdCost"), 5, "5%"));
             Slab(s, target, provBase, provInc, "Provisional Incentive");
         }
 
@@ -339,7 +339,7 @@ public class Renderer
         }
         else
         {
-            var cross = confBase > target ? $"**Crosses target** by {Fmt.Inr(confBase - target)}" : "**Exactly at target** - 5% of target applies.";
+            var cross = ReachedLine(confBase, target, c.Num("ytdCost"), 5, "5%");
             Bullets(s, $"**Deals used:** {TcfList(confDeals)} ({confDeals.Count} deals - only Confirmed, Collected and Logged In stages)",
                 $"**Eligibility Target (SMx 5×):** {Fmt.Inr(target)}",
                 $"**Total Confirmed Incentive Deal Revenue:** {SumFormula(confDeals)} = {Fmt.Inr(confBase)}", cross);
@@ -347,12 +347,21 @@ public class Renderer
         }
     }
 
+    // Statement line once the target is reached (same wording as the preview).
+    static string ReachedLine(double b, double target, double ytd, double mult, string low) =>
+        Math.Abs(b - target) < 0.5 ? $"**Exactly at target** - {low} of target applies."
+        : b > target ? $"**Crosses target** by {Fmt.Inr(b - target)}"
+        : $"**Reaches target** at {(b / ytd).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)}× (rounds to {mult}×), so {low} of your actual revenue applies.";
+
     void Slab(ColumnDescriptor s, double target, double rev, double inc, string label)
     {
-        double five = 0.05 * target, excess = Math.Max(0, rev - target), forty = 0.4 * excess;
+        // Near-miss: target reached only after rounding, so 5% applies to actual revenue.
+        bool near = rev > 0 && rev < target && inc > 0;
+        double fiveBase = near ? rev : target;
+        double five = 0.05 * fiveBase, excess = Math.Max(0, rev - target), forty = 0.4 * excess;
         int tw, ew; string state;
         if (rev > target) { state = "crosses"; tw = (int)Math.Min(70, Math.Max(25, Math.Round(100 * target / rev))); ew = 100 - tw; }
-        else if (rev == target && rev > 0) { state = "at_target"; tw = 55; ew = 45; }
+        else if ((rev == target && rev > 0) || near) { state = "at_target"; tw = 55; ew = 45; }
         else { state = "below_target"; tw = 60; ew = 40; }
         bool leftActive = state != "below_target", rightActive = state == "crosses";
         string leftBg = leftActive ? GREEN_SOFT : MUTED_BG, leftBorder = leftActive ? GREEN : MUTED_BORDER, leftText = leftActive ? GREEN_DEEP : MUTED_TEXT;
@@ -416,7 +425,7 @@ public class Renderer
                 r.RelativeItem(tw).AlignCenter().Text(t =>
                 {
                     if (state == "below_target") { t.Span("₹0").FontFamily(MONO).Bold().FontSize(P(11.5)).FontColor(leftText); return; }
-                    t.Span($"5% × {Fmt.Lakh(target)} = ").FontFamily(MONO).FontSize(P(11.5)).FontColor(leftText); t.Span(Fmt.Inr(five)).FontFamily(MONO).Bold().FontSize(P(11.5)).FontColor(leftText);
+                    t.Span($"5% × {(near ? Fmt.Inr(fiveBase) : Fmt.Lakh(fiveBase))} = ").FontFamily(MONO).FontSize(P(11.5)).FontColor(leftText); t.Span(Fmt.Inr(five)).FontFamily(MONO).Bold().FontSize(P(11.5)).FontColor(leftText);
                 });
                 r.RelativeItem(ew).AlignCenter().Text(t => { t.Span($"40% × {(excess > 0 ? Fmt.Lakh(excess) : "₹0")} = ").FontFamily(MONO).FontSize(P(11.5)).FontColor(rightText); t.Span(Fmt.Inr(forty)).FontFamily(MONO).Bold().FontSize(P(11.5)).FontColor(rightText); });
             });

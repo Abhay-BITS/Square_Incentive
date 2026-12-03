@@ -493,6 +493,26 @@ function validateAndNormalize(rmRows, dlRows) {
   return { rms, issues, joinedCount };
 }
 
+// ---------- Target check ----------
+// Revenue reaches a target when the multiple achieved (revenue ÷ YTD cost), rounded to
+// 2 decimals, is at least the required multiple: 2.996× counts as 3×, 2.994× does not.
+function reachesTarget(base, ytdCost, multiple) {
+  if (!(base > 0) || !(ytdCost > 0)) return false;
+  return Math.round((base / ytdCost) * 100) / 100 >= multiple;
+}
+// Slab payout once the target is reached: the low rate on the target plus the high rate on
+// the excess. A near-miss (reached only after rounding) earns the low rate on actual revenue,
+// never more than that.
+function slabPayout(base, target, lowPct, highPct) {
+  return base >= target ? lowPct * target + highPct * (base - target) : lowPct * base;
+}
+// Statement line once the target is reached.
+function reachedLine(base, target, ytdCost, multiple, lowLabel) {
+  if (Math.abs(base - target) < 0.5) return '<strong>Exactly at target</strong> - ' + lowLabel + ' of target applies.';
+  if (base > target) return '<strong>Crosses target</strong> by ' + fmtINR(base - target);
+  return '<strong>Reaches target</strong> at ' + (base / ytdCost).toFixed(3) + '× (rounds to ' + multiple + '×), so ' + lowLabel + ' of your actual revenue applies.';
+}
+
 // ---------- Calc ----------
 function calculateIncentive(rm) {
   const ytdCost = rm.ytdCostDirect !== null && rm.ytdCostDirect !== undefined
@@ -502,8 +522,8 @@ function calculateIncentive(rm) {
 
   // Team deals are EXCLUDED from Provisional and Confirmed bases (RM earns no incentive on team deals)
   const provBase = rm.deals.filter(d => d.stage !== 'Not counted' && d.selfTeam !== 'Team').reduce((s, d) => s + d.revenue, 0);
-  const provCrossed = provBase >= eligibilityTarget && provBase > 0 && eligibilityTarget > 0;
-  const provIncentive = provCrossed ? 0.05 * eligibilityTarget + 0.40 * (provBase - eligibilityTarget) : 0;
+  const provCrossed = reachesTarget(provBase, ytdCost, 5);
+  const provIncentive = provCrossed ? slabPayout(provBase, eligibilityTarget, 0.05, 0.40) : 0;
 
   const confDeals = rm.deals.filter(d => (d.stage === 'Confirmed' || d.stage === 'Collected') && d.selfTeam !== 'Team');
   // LOGGEDIN deals with collection>0% contribute NR×coll% to ConfBase (not full NR).
@@ -513,8 +533,8 @@ function calculateIncentive(rm) {
     if (d.isLoggedIn && d.collection === 0) return s;
     return s + d.revenue;
   }, 0);
-  const confCrossed = confBase >= eligibilityTarget && confBase > 0 && eligibilityTarget > 0;
-  const confIncentive = confCrossed ? 0.05 * eligibilityTarget + 0.40 * (confBase - eligibilityTarget) : 0;
+  const confCrossed = reachesTarget(confBase, ytdCost, 5);
+  const confIncentive = confCrossed ? slabPayout(confBase, eligibilityTarget, 0.05, 0.40) : 0;
 
   const dealResults = rm.deals.map(d => {
     // Not counted deals: skip base share calc entirely
@@ -883,7 +903,10 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
   const slabVisual = (targetAmt, revenueAmt, incentiveAmt, incentiveLabel) => {
     // Three-state slab: crosses, at_target, below_target
     // Always draws both 5% and 40% panels for consistency; only colors + revenue marker vary.
-    const fivePct = 0.05 * targetAmt;
+    // Near-miss: target reached only after rounding, so 5% applies to actual revenue.
+    const nearMiss = revenueAmt > 0 && revenueAmt < targetAmt && incentiveAmt > 0;
+    const fiveBase = nearMiss ? revenueAmt : targetAmt;
+    const fivePct = 0.05 * fiveBase;
     const excess = Math.max(0, revenueAmt - targetAmt);
     const fortyPct = 0.40 * excess;
     let targetWidth, excessWidth, state;
@@ -892,7 +915,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
       const tp = Math.round(100 * targetAmt / revenueAmt);
       targetWidth = Math.min(70, Math.max(25, tp));
       excessWidth = 100 - targetWidth;
-    } else if (revenueAmt === targetAmt && revenueAmt > 0) {
+    } else if ((revenueAmt === targetAmt && revenueAmt > 0) || nearMiss) {
       state = 'at_target';
       targetWidth = 55; excessWidth = 45;
     } else {
@@ -992,7 +1015,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
           </td>
         </tr>
         <tr>
-          <td width="${targetWidth}%" style="padding: 6px 6px 0 6px; font-family: ${T.MONO}; font-size: 11.5px; color: ${leftTextColor}; text-align: center;">${state === 'below_target' ? '<strong>\u20B90</strong>' : '5% \u00D7 ' + fmtL(targetAmt) + ' = <strong>' + fmtINR(fivePct) + '</strong>'}</td>
+          <td width="${targetWidth}%" style="padding: 6px 6px 0 6px; font-family: ${T.MONO}; font-size: 11.5px; color: ${leftTextColor}; text-align: center;">${state === 'below_target' ? '<strong>\u20B90</strong>' : '5% \u00D7 ' + (nearMiss ? fmtINR(fiveBase) : fmtL(fiveBase)) + ' = <strong>' + fmtINR(fivePct) + '</strong>'}</td>
           <td width="${excessWidth}%" style="padding: 6px 6px 0 6px; font-family: ${T.MONO}; font-size: 11.5px; color: ${rightTextColor}; text-align: center;">40% \u00D7 ${excess > 0 ? fmtL(excess) : '\u20B90'} = <strong>${fmtINR(fortyPct)}</strong></td>
         </tr>
         <tr>
@@ -1124,9 +1147,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
       ${bulletList([
         `<strong>Eligibility Target (SMx 5\u00D7):</strong> ${fmtINR(c.eligibilityTarget)}`,
         `<strong>Total Provisional Incentive Deal Revenue:</strong> ${sumFormula(provDeals)} = ${fmtINR(c.provBase)}`,
-        c.provBase > c.eligibilityTarget
-          ? `<strong>Crosses target</strong> by ${fmtINR(c.provBase - c.eligibilityTarget)}`
-          : `<strong>Exactly at target</strong> - 5% of target applies.`
+        reachedLine(c.provBase, c.eligibilityTarget, c.ytdCost, 5, '5%')
       ])}
       ${slabVisual(c.eligibilityTarget, c.provBase, c.provIncentive, 'Provisional Incentive')}`;
   }
@@ -1151,9 +1172,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
       ])}
       ${slabVisual(c.eligibilityTarget, c.confBase, 0, 'Confirmed Incentive')}`;
   } else {
-    const crossStatus = c.confBase > c.eligibilityTarget
-      ? `<strong>Crosses target</strong> by ${fmtINR(c.confBase - c.eligibilityTarget)}`
-      : `<strong>Exactly at target</strong> - 5% of target applies.`;
+    const crossStatus = reachedLine(c.confBase, c.eligibilityTarget, c.ytdCost, 5, '5%');
     confBlock = `
       <p style="font-family: ${T.FONT}; font-size: 13.5px; color: ${T.INK}; margin: 22px 0 6px 0; font-weight: 700;">Confirmed Incentive</p>
       ${bulletList([
