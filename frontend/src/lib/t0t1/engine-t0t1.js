@@ -1416,6 +1416,9 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
           <p style="font-family: ${T.FONT}; font-size: 13px; color: ${T.INK}; line-height: 1.55; margin: 0;">
             <strong style="color: #A16207;">Incentive Held</strong> as you don't have a CRM-approved deal in the current month or previous month.<br>Your Due Incentive of <strong>${fmtINR(c.due)}</strong> will release automatically the next qualifying month.
           </p>
+          <p style="font-family: ${T.FONT}; font-size: 13px; color: ${T.INK}; line-height: 1.55; margin: 10px 0 0 0;">
+            <strong style="color: #A16207;">Note -</strong> We reward RMs who show up and perform every month. This incentive is designed to recognise steady performance over time, not a single good period.
+          </p>
         </div>
       </td></tr>`;
     }

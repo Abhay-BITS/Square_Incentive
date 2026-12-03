@@ -1868,6 +1868,9 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
           <p style="font-family: ${T.FONT}; font-size: 13px; color: ${T.INK}; line-height: 1.55; margin: 0;">
             <strong style="color: #A16207;">Incentive Held</strong> you are currently on PIP.<br>Your Due Incentive of <strong>${fmtINR(c.due)}</strong> will release once your PIP status is cleared.
           </p>
+          <p style="font-family: ${T.FONT}; font-size: 13px; color: ${T.INK}; line-height: 1.55; margin: 10px 0 0 0;">
+            <strong style="color: #A16207;">Note -</strong> We reward leaders who keep their teams performing every month. This incentive is designed to recognise steady performance over time, not a single good period.
+          </p>
         </div>
       </td></tr>`;
     }

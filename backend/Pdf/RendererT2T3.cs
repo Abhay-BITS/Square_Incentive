@@ -935,7 +935,7 @@ public class RendererT2T3
         if (!c.Bool("hasPip"))
             ColorBox(s, GREEN_SOFT, GREEN, "**Released ✓.** You are not on PIP, so the Due amount disburses this Dollar Day.");
         else
-            ColorBox(s, AMBER_SOFT, ORANGE, $"<<Incentive Held>> pending PIP clearance.\nYour Due Incentive of **{Fmt.Inr(c.Num("due"))}** will release automatically once the PIP is cleared.");
+            ColorBox(s, AMBER_SOFT, ORANGE, $"<<Incentive Held>> pending PIP clearance.\nYour Due Incentive of **{Fmt.Inr(c.Num("due"))}** will release automatically once the PIP is cleared.\n\n<<Note ->> We reward leaders who keep their teams performing every month. This incentive is designed to recognise steady performance over time, not a single good period.");
         tail?.Invoke(s);
     });
 
