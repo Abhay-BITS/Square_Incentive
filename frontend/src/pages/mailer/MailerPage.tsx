@@ -32,13 +32,25 @@ const STARTER_HTML = `<div style="font-family:Arial,Helvetica,sans-serif;font-si
   <p>Regards,<br>Square Yards</p>
 </div>`;
 
+// The campaign name keys the "already sent" record, so it can't be blank: two blank
+// campaigns would share one record and the second would silently skip everyone the
+// first reached. When none is given, a name with the date and time is used instead.
+function defaultCampaignName(): string {
+  const when = new Date().toLocaleString('en-GB', {
+    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+  return `Untitled ${when}`;
+}
+
 function loadDraft(): Draft {
   const empty: Draft = { campaign: '', fromEmail: '', fromName: '', replyTo: '', subject: '', html: STARTER_HTML };
+  let draft = empty;
   try {
     const raw = localStorage.getItem(DRAFT_KEY);
-    if (raw) return { ...empty, ...(JSON.parse(raw) as Partial<Draft>) };
+    if (raw) draft = { ...empty, ...(JSON.parse(raw) as Partial<Draft>) };
   } catch { /* private window */ }
-  return empty;
+  if (!campaignKeyFor(draft.campaign)) draft = { ...draft, campaign: defaultCampaignName() };
+  return draft;
 }
 
 export function campaignKeyFor(name: string): string {
@@ -85,7 +97,8 @@ export default function MailerPage() {
   // panel remounts when it changes so one campaign's "sent" marks never leak into another.
   const [campaignInput, setCampaignInput] = useState(draft.campaign);
   const commitCampaign = () => {
-    const v = campaignInput.trim();
+    let v = campaignInput.trim();
+    if (!campaignKeyFor(v)) v = defaultCampaignName();
     setCampaignInput(v);
     if (v !== draft.campaign) set('campaign', v);
   };
@@ -324,7 +337,7 @@ export default function MailerPage() {
         <div className="send-section">
           <h3>1. Campaign and sender</h3>
           <p className="hint">
-            The campaign name tags every email in SendGrid and keeps a record of who was sent to, so the same address is never mailed twice in one campaign.
+            Campaign name is optional: if you leave it blank, a name with today's date and time is filled in. It tags every email in SendGrid and keeps a record of who was sent to, so the same address is never mailed twice in one campaign. For a new campaign, give it a new name (or clear the field).
           </p>
           <div className="smtp-row">
             <label>
