@@ -638,13 +638,14 @@ function _computeBlock(deals, tier, ytdCost) {
       } else {
         if (selfConfIncentive > 0) {
           const rawPct = d.collection / 100;
-          const pct = (d.isLoggedIn && d.collection > 0) ? 1.0 : Math.max(0.5, rawPct);
+          // MCF deals are paid on actual collection (no 50% minimum), as Beats does.
+          const pct = (d.isLoggedIn && d.collection > 0) ? 1.0 : (d.dealCategory === 'MCF' ? rawPct : Math.max(0.5, rawPct));
           const confPay = pct * confShare;
           const advPay = (d.type === 'Focus' && selfProvIncentive > 0) ? 0.25 * provShare : 0;
           if (advPay > confPay) { whichApplies = 'provisional'; payable = advPay; calcNote = '25% × ' + fmtINR(provShare); }
           else {
             whichApplies = 'confirmed'; payable = confPay;
-            calcNote = (d.isLoggedIn && d.collection > 0) ? '100% × ' + fmtINR(confShare) + ' (Logged In)' : fmtPct(pct * 100) + (rawPct < 0.5 ? ' (floor)' : '') + ' × ' + fmtINR(confShare);
+            calcNote = (d.isLoggedIn && d.collection > 0) ? '100% × ' + fmtINR(confShare) + ' (Logged In)' : fmtPct(pct * 100) + (pct > rawPct ? ' (floor)' : '') + ' × ' + fmtINR(confShare);
           }
         } else if (d.type === 'Focus' && selfProvIncentive > 0) { whichApplies = 'provisional'; payable = 0.25 * provShare; calcNote = '25% × ' + fmtINR(provShare); }
         else if (d.type === 'Non-Focus' && selfProvIncentive > 0) { whichApplies = 'none'; noReason = 'Non-focus project'; }
@@ -652,7 +653,7 @@ function _computeBlock(deals, tier, ytdCost) {
       }
       let payableBeforeShare = payable;
       let shareApplied = false;
-      if (d.dealCategory !== 'TCF' && d.stage !== 'Collected' && d.sharePct !== undefined && d.sharePct !== null && d.sharePct !== 100 && payable > 0) {
+      if (d.dealCategory !== 'TCF' && d.dealCategory !== 'MCF' && d.stage !== 'Collected' && d.sharePct !== undefined && d.sharePct !== null && d.sharePct !== 100 && payable > 0) {
         payable = payable * (d.sharePct / 100); shareApplied = true; calcNote = calcNote + ' × ' + d.sharePct + '% (share)';
       }
       return { deal: d, provShare, confShare, selfShare: Math.max(provShare, confShare), teamShare: 0, payable, payableBeforeShare, shareApplied, whichApplies, calcNote, noReason, cashPayable: 0.80 * payable, esopPayable: 0.20 * payable };
@@ -728,13 +729,14 @@ function _computeBlock(deals, tier, ytdCost) {
       } else {
         if (selfConfIncentive > 0) {
           const rawPct = d.collection / 100;
-          const pct = (d.isLoggedIn && d.collection > 0) ? 1.0 : Math.max(0.5, rawPct);
+          // MCF deals are paid on actual collection (no 50% minimum), as Beats does.
+          const pct = (d.isLoggedIn && d.collection > 0) ? 1.0 : (d.dealCategory === 'MCF' ? rawPct : Math.max(0.5, rawPct));
           const confPay = pct * confShare;
           const advPay = (d.type === 'Focus' && selfProvIncentive > 0) ? 0.25 * provShare : 0;
           if (advPay > confPay) { whichApplies = 'provisional'; payable = advPay; calcNote = '25% × ' + fmtINR(provShare); }
           else {
             whichApplies = 'confirmed'; payable = confPay;
-            calcNote = (d.isLoggedIn && d.collection > 0) ? '100% × ' + fmtINR(confShare) + ' (Logged In)' : fmtPct(pct * 100) + (rawPct < 0.5 ? ' (floor)' : '') + ' × ' + fmtINR(confShare);
+            calcNote = (d.isLoggedIn && d.collection > 0) ? '100% × ' + fmtINR(confShare) + ' (Logged In)' : fmtPct(pct * 100) + (pct > rawPct ? ' (floor)' : '') + ' × ' + fmtINR(confShare);
           }
         } else if (d.type === 'Focus' && selfProvIncentive > 0) { whichApplies = 'provisional'; payable = 0.25 * provShare; calcNote = '25% × ' + fmtINR(provShare); }
         else if (d.type === 'Non-Focus' && selfProvIncentive > 0) { whichApplies = 'none'; noReason = 'Non-focus project'; }
@@ -742,7 +744,7 @@ function _computeBlock(deals, tier, ytdCost) {
       }
       let payableBeforeShare = payable;
       let shareApplied = false;
-      if (d.dealCategory !== 'TCF' && d.stage !== 'Collected' && d.sharePct !== undefined && d.sharePct !== null && d.sharePct !== 100 && payable > 0) {
+      if (d.dealCategory !== 'TCF' && d.dealCategory !== 'MCF' && d.stage !== 'Collected' && d.sharePct !== undefined && d.sharePct !== null && d.sharePct !== 100 && payable > 0) {
         payable = payable * (d.sharePct / 100); shareApplied = true; calcNote = calcNote + ' × ' + d.sharePct + '% (share)';
       }
       return { deal: d, provShare, confShare, selfShare: Math.max(provShare, confShare), teamShare: 0, payable, payableBeforeShare, shareApplied, whichApplies, calcNote, noReason, cashPayable: 0.80 * payable, esopPayable: 0.20 * payable };
@@ -754,10 +756,10 @@ function _computeBlock(deals, tier, ytdCost) {
       const share = teamConfBase > 0 ? teamIncentive * (confContrib / teamConfBase) : 0;
       let payable, calcNote;
       if (d.isLoggedIn && d.collection > 0) { payable = share; calcNote = '100% × ' + fmtINR(share) + ' (Logged In)'; }
-      else { const rawPct = d.collection / 100; const pct = Math.max(0.5, rawPct); payable = pct * share; calcNote = fmtPct(pct * 100) + (rawPct < 0.5 ? ' (floor)' : '') + ' × ' + fmtINR(share); }
+      else { const rawPct = d.collection / 100; const pct = d.dealCategory === 'MCF' ? rawPct : Math.max(0.5, rawPct); payable = pct * share; calcNote = fmtPct(pct * 100) + (pct > rawPct ? ' (floor)' : '') + ' × ' + fmtINR(share); }
       let payableBeforeShare = payable;
       let shareApplied = false;
-      if (d.dealCategory !== 'TCF' && d.stage !== 'Collected' && d.sharePct !== undefined && d.sharePct !== null && d.sharePct !== 100 && payable > 0) {
+      if (d.dealCategory !== 'TCF' && d.dealCategory !== 'MCF' && d.stage !== 'Collected' && d.sharePct !== undefined && d.sharePct !== null && d.sharePct !== 100 && payable > 0) {
         payable = payable * (d.sharePct / 100); shareApplied = true; calcNote = calcNote + ' × ' + d.sharePct + '% (share)';
       }
       return { deal: d, selfShare: 0, teamShare: share, payable, payableBeforeShare, shareApplied, whichApplies: 'team', calcNote, noReason: '', cashPayable: 0.80 * payable, esopPayable: 0.20 * payable };

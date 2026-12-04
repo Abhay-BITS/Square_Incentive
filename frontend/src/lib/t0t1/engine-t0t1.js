@@ -573,7 +573,8 @@ function calculateIncentive(rm) {
         // LOGGEDIN deals with coll>0%: collection is already baked into confContrib/confShare,
         // so earned payout = 100% of confShare. Regular deals use max(50%, collection%).
         const rawPct = d.collection / 100;
-        const pct = (d.isLoggedIn && d.collection > 0) ? 1.0 : Math.max(0.5, rawPct);
+        // MCF deals are paid on actual collection (no 50% minimum), as Beats does.
+        const pct = (d.isLoggedIn && d.collection > 0) ? 1.0 : (d.dealCategory === 'MCF' ? rawPct : Math.max(0.5, rawPct));
         const confPay = pct * confShare;
         const advPay = (d.type === 'Focus' && provIncentive > 0) ? 0.25 * provShare : 0;
         if (advPay > confPay) {
@@ -585,7 +586,7 @@ function calculateIncentive(rm) {
           payable = confPay;
           calcNote = (d.isLoggedIn && d.collection > 0)
             ? '100% × ' + fmtINR(confShare) + ' (Logged In)'
-            : fmtPct(pct * 100) + (rawPct < 0.5 ? ' (floor)' : '') + ' × ' + fmtINR(confShare);
+            : fmtPct(pct * 100) + (pct > rawPct ? ' (floor)' : '') + ' × ' + fmtINR(confShare);
         }
       } else if (d.type === 'Focus' && provIncentive > 0) {
         whichApplies = 'provisional';
@@ -603,7 +604,7 @@ function calculateIncentive(rm) {
     // scale their payable proportionally. sharePct is 0-100; default 100 = full share.
     let payableBeforeShare = payable;
     let shareApplied = false;
-    if (d.dealCategory !== 'TCF' && d.stage !== 'Collected' && d.sharePct !== undefined && d.sharePct !== null && d.sharePct !== 100 && payable > 0) {
+    if (d.dealCategory !== 'TCF' && d.dealCategory !== 'MCF' && d.stage !== 'Collected' && d.sharePct !== undefined && d.sharePct !== null && d.sharePct !== 100 && payable > 0) {
       payable = payable * (d.sharePct / 100);
       shareApplied = true;
       if (calcNote) {
