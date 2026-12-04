@@ -361,6 +361,7 @@ function validateAndNormalize(rmRows, dlRows) {
     const collectionRaw = pick(r, 'Collection %','Collection','Coll %');
     const selfTeamRaw = pick(r, 'Self/Team','SelfTeam','Team Split','Team');
     const sharePctRaw = pick(r, 'Share Percentage','Share %','Share');
+    const beatsPayableRaw = pick(r, 'Payable');
 
     if (!rmId) { issues.push({level:'err',loc:'Deals row '+rowNum,msg:'Missing Employee Code.'}); return; }
     if (!rmMap[rmId]) { issues.push({level:'err',loc:'Deals row '+rowNum,msg:'Orphan deal - Employee Code "'+rmId+'" not found.'}); return; }
@@ -485,12 +486,35 @@ function validateAndNormalize(rmRows, dlRows) {
       stage, type, collection,
       selfTeam,             // 'Self' or 'Team'
       sharePct,             // 0-100 (default 100)
+      beatsPayable: isFinite(parseNum(beatsPayableRaw)) ? parseNum(beatsPayableRaw) : 0,  // Beats' own per-deal payable (cash)
       isLoggedIn,           // true if original DealStatus was Logged In / LoggedIn
     });
     joinedCount++;
   });
 
   return { rms, issues, joinedCount };
+}
+
+// ---------- T1 share on a team deal ----------
+// A T1 earns on a team deal only where Beats pays it (Beats' Payable on that row > 0).
+// The T0's deal is worked out with a flat 5% pool (no 40% part above target), paid with the
+// normal deal rules (25% Focus advance, or collection % with the 50% minimum), and the T1
+// gets 25% of that payable. The T0's own statement is not affected.
+function t1TeamShare(d) {
+  const provShare = 0.05 * d.revenue;
+  const confContrib = (d.isLoggedIn && d.collection > 0) ? d.revenue * (d.collection / 100) : (d.isLoggedIn ? 0 : d.revenue);
+  const confShare = (d.stage === 'Confirmed' || d.stage === 'Collected') ? 0.05 * confContrib : 0;
+  let dealPay = 0, dealHow = '';
+  if (d.stage === 'Counted') {
+    if (d.type === 'Focus') { dealPay = 0.25 * provShare; dealHow = '25% \u00D7 ' + fmtINR(provShare); }
+  } else if (d.stage === 'Confirmed' || d.stage === 'Collected') {
+    const raw = d.collection / 100;
+    const pct = (d.isLoggedIn && d.collection > 0) ? 1.0 : (d.dealCategory === 'MCF' ? raw : Math.max(0.5, raw));
+    const conf = pct * confShare, adv = d.type === 'Focus' ? 0.25 * provShare : 0;
+    if (adv > conf) { dealPay = adv; dealHow = '25% \u00D7 ' + fmtINR(provShare); }
+    else { dealPay = conf; dealHow = fmtPct(pct * 100) + (pct > raw ? ' (floor)' : '') + ' \u00D7 ' + fmtINR(confShare); }
+  }
+  return { provShare, confShare, confContrib, dealPay, dealHow, usesAdvance: dealHow.startsWith('25%'), payable: 0.25 * dealPay };
 }
 
 // ---------- Target check ----------
@@ -543,6 +567,10 @@ function calculateIncentive(rm) {
     }
     // Team deals: RM earns no incentive on team deals (they don't contribute to base and get zero payable)
     if (d.selfTeam === 'Team') {
+      if (rm.tier === 'T1' && d.beatsPayable > 0) {
+        const t1 = t1TeamShare(d);
+        if (t1.payable > 0) return { deal: d, provShare: 0, confShare: 0, payable: t1.payable, whichApplies: 'team_t1', calcNote: '25% \u00D7 ' + fmtINR(t1.dealPay), noReason: '', t1 };
+      }
       return { deal: d, provShare: 0, confShare: 0, payable: 0, whichApplies: 'none', calcNote: '', noReason: 'Team deal  -  no incentive' };
     }
     // Every counted/confirmed/collected deal gets a Provisional Deal Incentive Share
@@ -650,7 +678,7 @@ function calculateIncentive(rm) {
   // Match T2/T3: "no deals this FY" is its own scenario regardless of prior-period
   // payable. The Prior Period card still renders separately for employees that have one.
   if (rm.deals.length === 0) overallScenario = 'no_deals';
-  else if (rm.deals.length > 0 && provIncentive === 0 && confIncentive === 0 && backYearTotal === 0) overallScenario = 'below_target';
+  else if (rm.deals.length > 0 && provIncentive === 0 && confIncentive === 0 && backYearTotal === 0 && fy27Payable === 0) overallScenario = 'below_target';
   else if (totalPayable === 0) overallScenario = 'zero_payable';
   else if (due < 0) overallScenario = 'negative_due';
   else if (due === 0) overallScenario = 'nil_due';
@@ -1271,6 +1299,19 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
         </tr>`;
         return;
       }
+      // Team deal paid to a T1 (25% of the T0's deal payable at a flat 5%), see the next step.
+      if (d.selfTeam === 'Team' && dr.whichApplies === 'team_t1') {
+        rows += `<tr>
+          <td style="padding: 10px 8px; border-bottom: 1px solid ${T.BORDER}; vertical-align: middle; font-family: ${T.MONO}; font-size: 10px; color: ${T.INK};">${tcfCell(d, { withProject: true })}</td>
+          <td style="padding: 10px 8px; border-bottom: 1px solid ${T.BORDER}; vertical-align: middle; font-family: ${T.MONO}; font-size: 10.5px; text-align: right; color: ${T.INK}; white-space: nowrap;">${fmtINR(d.revenue)}</td>
+          <td style="padding: 10px; border-bottom: 1px solid ${T.BORDER}; vertical-align: middle; font-family: ${T.FONT}; font-size: 11px;"><span style="background: #FEF3C7; color: ${T.ORANGE_DEEP}; font-size: 10.5px; font-weight: 700; padding: 3px 7px; border-radius: 3px;">Team deal</span><br><span style="color: ${T.INK_SOFT};">${d.isLoggedIn ? 'Logged In' : d.stage} \u00B7 ${d.type}</span></td>
+          <td style="padding: 10px; border-bottom: 1px solid ${T.BORDER}; vertical-align: middle; text-align: right; color: ${T.MUTED}; font-size: 14px;">-</td>
+          <td style="padding: 10px; border-bottom: 1px solid ${T.BORDER}; vertical-align: middle; text-align: right; color: ${T.MUTED}; font-size: 14px;">-</td>
+          <td style="padding: 10px; border-bottom: 1px solid ${T.BORDER}; vertical-align: middle; font-family: ${T.FONT}; font-size: 10.5px; text-align: center; line-height: 1.35;"><strong style="color: ${T.GREEN_DEEP};">T1 team share</strong><br><span style="color: ${T.INK_SOFT}; font-size: 10.5px;">25% of the T0's deal at 5%</span></td>
+          <td style="padding: 10px; border-bottom: 1px solid ${T.BORDER}; vertical-align: middle; text-align: right;"><div style="font-family: ${T.MONO}; font-size: 10px; color: ${T.MUTED}; text-align: right; line-height: 1.3;">${dr.calcNote}</div><div style="font-family: ${T.MONO}; font-size: 13.5px; font-weight: 700; color: ${T.NAVY}; text-align: right; margin-top: 3px; line-height: 1.2;">= ${fmtINR(dr.payable)}</div></td>
+        </tr>`;
+        return;
+      }
       // Team deals: RM earns no incentive on team deals; excluded from base too
       if (d.selfTeam === 'Team') {
         rows += `<tr>
@@ -1381,7 +1422,9 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
   } else if (rm.deals.length > 0) {
     step4Html = sectionH(nextNo(), 'Per-deal payable') + `<tr><td style="padding: 4px 0 12px 0;">
       ${bulletList([
-        c.overallScenario === 'below_target'
+        c.dealResults.some(dr => dr.whichApplies === 'team_t1')
+          ? `Your own deals did not cross the Eligibility Target this cycle, so their per-deal payables are \u20B90. Your team deal incentive is in the next step.`
+          : c.overallScenario === 'below_target'
           ? `Neither Provisional nor Confirmed Deal Revenue crossed the Eligibility Target this cycle. All per-deal payables are \u20B90.`
           : `None of your deals qualified for a payable amount this cycle.`,
         `Once your cumulative revenue crosses <strong>${fmtINR(c.eligibilityTarget)}</strong>, the calculation kicks in from the next Dollar Day.`
@@ -1408,6 +1451,31 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
         Total Already Paid = <strong>${fmtINR(c.alreadyPaid)}</strong><br>
         <strong>Due Incentive (cash in bank) = ${fmtINR(c.fy27CashPayable)} \u2212 ${fmtINR(c.alreadyPaid)} = <span style="color:${dueColor};">${fmtINR(c.due)}</span></strong>
       </div>`;
+  // T1 team share: one step listing each team deal a T1 is paid on, with the full working.
+  const t1Deals = c.dealResults.filter(dr => dr.whichApplies === 'team_t1');
+  let stepT1Html = '';
+  if (t1Deals.length > 0) {
+    const t1Total = t1Deals.reduce((s, dr) => s + dr.payable, 0);
+    const th = (label, right) => `<th style="background: ${T.NAVY}; color: white; padding: 9px 10px; font-family: ${T.FONT}; font-size: 10.5px; font-weight: 700; text-align: ${right ? 'right' : 'left'};">${label}</th>`;
+    const td = (html, right, mono) => `<td style="padding: 9px 10px; border-bottom: 1px solid ${T.BORDER}; font-family: ${mono ? T.MONO : T.FONT}; font-size: ${mono ? '11px' : '11px'}; color: ${T.INK}; text-align: ${right ? 'right' : 'left'}; vertical-align: top;">${html}</td>`;
+    const t1Rows = t1Deals.map(dr => { const d = dr.deal, x = dr.t1;
+      return `<tr>${td(tcfCell(d), false, true)}${td(fmtINR(d.revenue), true, true)}${td((d.isLoggedIn ? 'Logged In' : d.stage) + '<br>' + d.type + (d.collection ? '<br>Collection ' + fmtPct(d.collection) : ''), false, false)}`
+        + `${td('5% \u00D7 ' + fmtINR(x.usesAdvance ? d.revenue : x.confContrib) + '<br>= ' + fmtINR(x.usesAdvance ? x.provShare : x.confShare), true, true)}`
+        + `${td(x.dealHow + '<br>= ' + fmtINR(x.dealPay), true, true)}${td('<strong>25% \u00D7 ' + fmtINR(x.dealPay) + '<br>= ' + fmtINR(dr.payable) + '</strong>', true, true)}</tr>`; }).join('');
+    stepT1Html = sectionH(nextNo(), 'Team deal incentive (T1 share)') + `<tr><td style="padding: 4px 0 12px 0;">
+      ${bulletList([
+        'As a T1, you also earn on the team deals listed below.',
+        'Each deal is first worked out for the T0 at a flat <strong>5% of its revenue</strong> (the 40% part above target does not apply here), then paid with the usual deal rules: the 25% Focus advance, or the collection % with a 50% minimum.',
+        'You receive <strong>25% of that deal payable</strong>. The T0\'s own incentive does not change.'
+      ])}
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse: collapse; margin-top: 8px; border: 1px solid ${T.BORDER};">
+        <tr>${th('TCF ID')}${th('Deal Revenue', true)}${th('Stage')}${th('T0 deal incentive (5%)', true)}${th('T0 deal payable', true)}${th('Your 25%', true)}</tr>
+        ${t1Rows}
+        <tr style="background: ${T.NAVY_SOFT};"><td colspan="5" style="padding: 11px 10px; font-family: ${T.FONT}; font-size: 12.5px; font-weight: 700; color: ${T.NAVY}; text-align: right;">Team deal incentive (included in your ${c.fy.fyLabel} payable)</td><td style="padding: 11px 10px; font-family: ${T.MONO}; font-size: 13.5px; font-weight: 700; color: ${T.NAVY}; text-align: right;">${fmtINR(t1Total)}</td></tr>
+      </table>
+    </td></tr>`;
+  }
+
   const step5Html = sectionH(nextNo(), 'Due Incentive (cash in bank) after netting Already Paid') + `<tr><td style="padding: 4px 0 12px 0;">
     ${cumulativeBox}
     ${c.due < 0 ? `
@@ -1498,7 +1566,7 @@ function buildFullEmail(rm, c, first, month, rangeLabel, hero, T) {
   }
 
   // Split steps into FY27 breakdown (1-4) and Due/Disbursement wrap-up (5-7)
-  const stepsHtmlFY27 = step1Html + step2Html + step3Html + step4Html;
+  const stepsHtmlFY27 = step1Html + step2Html + step3Html + step4Html + stepT1Html;
   const stepsHtmlDue  = step5Html + step6Html + step7Html;
 
   return `<!DOCTYPE html>

@@ -204,7 +204,7 @@ public class Renderer
             {
                 fy.Item().Background(Colors.White).PaddingHorizontal(P(22)).PaddingBottom(P(12)).Column(s =>
                 {
-                    Step1(s); Step2(s); Step3(s); Step4(s);
+                    Step1(s); Step2(s); Step3(s); Step4(s); StepT1(s);
                 });
             }
             fy.Item().Background(MUTED_BG2).BorderTop(1.4f).BorderColor(NAVY_SOFT).PaddingVertical(P(14)).PaddingHorizontal(P(22)).Row(r =>
@@ -508,7 +508,9 @@ public class Renderer
         {
             SectionH(s, NextNo(), "Per-deal payable");
             Bullets(s,
-                scenario == "below_target"
+                results.Any(r => r.Str("whichApplies") == "team_t1")
+                    ? "Your own deals did not cross the Eligibility Target this cycle, so their per-deal payables are ₹0. Your team deal incentive is in the next step."
+                    : scenario == "below_target"
                     ? "Neither Provisional nor Confirmed Deal Revenue crossed the Eligibility Target this cycle. All per-deal payables are ₹0."
                     : "None of your deals qualified for a payable amount this cycle.",
                 $"Once your cumulative revenue crosses **{Fmt.Inr(c.Num("eligibilityTarget"))}**, the calculation kicks in from the next Dollar Day.");
@@ -582,6 +584,27 @@ public class Renderer
                 var d = dr.GetProperty("deal"); var stage = d.Str("stage");
                 TcfCell(t.Cell(), d);
                 t.Cell().Element(BCell).AlignRight().Text(Fmt.Inr(d.Num("revenue"))).FontFamily(MONO).FontSize(P(10.5));
+                if (d.Str("selfTeam") == "Team" && dr.Str("whichApplies") == "team_t1")
+                {
+                    t.Cell().Element(BCell).Column(col =>
+                    {
+                        col.Item().Element(x => Badge(x, "Team deal", AMBER_SOFT, ORANGE_DEEP));
+                        col.Item().PaddingTop(3).Text($"{StgLabel(d)} · {d.Str("type")}").FontSize(P(10.5)).FontColor(INK_SOFT);
+                    });
+                    t.Cell().Element(BCell).AlignRight().Text("-").FontSize(P(14)).FontColor(MUTED);
+                    t.Cell().Element(BCell).AlignRight().Text("-").FontSize(P(14)).FontColor(MUTED);
+                    t.Cell().Element(BCell).AlignCenter().Column(col =>
+                    {
+                        col.Item().AlignCenter().Text("T1 team share").Bold().FontSize(P(10.5)).FontColor(GREEN_DEEP);
+                        col.Item().AlignCenter().Text("25% of the T0's deal at 5%").FontSize(P(10.5)).FontColor(INK_SOFT);
+                    });
+                    t.Cell().Element(BCell).Column(col =>
+                    {
+                        col.Item().AlignRight().Text(dr.Str("calcNote")).FontFamily(MONO).FontSize(P(10)).FontColor(MUTED);
+                        col.Item().PaddingTop(3).AlignRight().Text($"= {Fmt.Inr(dr.Num("payable"))}").FontFamily(MONO).Bold().FontSize(P(13.5)).FontColor(NAVY);
+                    });
+                    continue;
+                }
                 if (stage == "Not counted" || d.Str("selfTeam") == "Team")
                 {
                     bool nc = stage == "Not counted";
@@ -642,6 +665,60 @@ public class Renderer
             }
             t.Cell().ColumnSpan(6).Background(NAVY_SOFT).Padding(P(12)).AlignRight().Text($"Total {fyLabel} Payable this cycle").Bold().FontSize(P(13)).FontColor(NAVY);
             t.Cell().Background(NAVY_SOFT).Padding(P(12)).AlignRight().Text(Fmt.Inr(c.Num("fy27Payable"))).FontFamily(MONO).Bold().FontSize(P(14)).FontColor(NAVY);
+        });
+    }
+
+    // ---------- T1 team share ----------
+    // Team deals a T1 is paid on: the T0's deal at a flat 5%, paid with the usual deal rules,
+    // and the T1 gets 25% of that payable. Same working as the preview.
+    void StepT1(ColumnDescriptor s)
+    {
+        var t1 = results.Where(r => r.Str("whichApplies") == "team_t1").ToList();
+        if (t1.Count == 0) return;
+        SectionH(s, NextNo(), "Team deal incentive (T1 share)");
+        Bullets(s,
+            "As a T1, you also earn on the team deals listed below.",
+            "Each deal is first worked out for the T0 at a flat **5% of its revenue** (the 40% part above target does not apply here), then paid with the usual deal rules: the 25% Focus advance, or the collection % with a 50% minimum.",
+            "You receive **25% of that deal payable**. The T0's own incentive does not change.");
+        s.Item().PaddingTop(8).Table(t =>
+        {
+            t.ColumnsDefinition(cd => { cd.RelativeColumn(1.7f); cd.RelativeColumn(1.25f); cd.RelativeColumn(1.25f); cd.RelativeColumn(1.6f); cd.RelativeColumn(1.6f); cd.RelativeColumn(1.4f); });
+            foreach (var (h, right) in new[] { ("TCF ID", false), ("Deal Revenue", true), ("Stage", false), ("T0 deal incentive (5%)", true), ("T0 deal payable", true), ("Your 25%", true) })
+            {
+                var cell = t.Cell().Element(HCell); (right ? cell.AlignRight() : cell).Text(h).Bold().FontSize(P(10.5)).FontColor(Colors.White);
+            }
+            double total = 0;
+            foreach (var dr in t1)
+            {
+                var d = dr.GetProperty("deal"); var x = dr.GetProperty("t1");
+                bool adv = x.Bool("usesAdvance");
+                total += dr.Num("payable");
+                t.Cell().Element(BCell).Text(tt => TcfSpan(tt, d, 10.5, false));
+                t.Cell().Element(BCell).AlignRight().Text(Fmt.Inr(d.Num("revenue"))).FontFamily(MONO).FontSize(P(10.5));
+                t.Cell().Element(BCell).Text(tt =>
+                {
+                    tt.Span(StgLabel(d)).FontSize(P(10.5)).FontColor(INK_SOFT);
+                    tt.Span("\n" + d.Str("type")).FontSize(P(10.5)).FontColor(INK_SOFT);
+                    if (d.Num("collection") > 0) tt.Span("\nCollection " + Fmt.Pct(d.Num("collection"))).FontSize(P(10.5)).FontColor(INK_SOFT);
+                });
+                t.Cell().Element(BCell).AlignRight().Text(tt =>
+                {
+                    tt.Span($"5% × {Fmt.Inr(adv ? d.Num("revenue") : x.Num("confContrib"))}").FontFamily(MONO).FontSize(P(10)).FontColor(MUTED);
+                    tt.Span($"\n= {Fmt.Inr(adv ? x.Num("provShare") : x.Num("confShare"))}").FontFamily(MONO).Bold().FontSize(P(11)).FontColor(INK);
+                });
+                t.Cell().Element(BCell).AlignRight().Text(tt =>
+                {
+                    tt.Span(x.Str("dealHow")).FontFamily(MONO).FontSize(P(10)).FontColor(MUTED);
+                    tt.Span($"\n= {Fmt.Inr(x.Num("dealPay"))}").FontFamily(MONO).Bold().FontSize(P(11)).FontColor(INK);
+                });
+                t.Cell().Element(BCell).AlignRight().Text(tt =>
+                {
+                    tt.Span($"25% × {Fmt.Inr(x.Num("dealPay"))}").FontFamily(MONO).FontSize(P(10)).FontColor(MUTED);
+                    tt.Span($"\n= {Fmt.Inr(dr.Num("payable"))}").FontFamily(MONO).Bold().FontSize(P(12.5)).FontColor(NAVY);
+                });
+            }
+            t.Cell().ColumnSpan(5).Background(NAVY_SOFT).Padding(P(10)).AlignRight().Text($"Team deal incentive (included in your {fyLabel} payable)").Bold().FontSize(P(12)).FontColor(NAVY);
+            t.Cell().Background(NAVY_SOFT).Padding(P(10)).AlignRight().Text(Fmt.Inr(total)).FontFamily(MONO).Bold().FontSize(P(13)).FontColor(NAVY);
         });
     }
 
