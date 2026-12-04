@@ -5,13 +5,16 @@ interface Props {
   fromEmail: string;
   defaultSinceUtc?: Date;
   onClose: () => void;
+  /** Employees the statements were addressed to. When given, all counts are To only
+   *  (CC copies to managers are excluded). */
+  toRecipients?: Array<{ code: string; email: string }>;
 }
 
 // Post-flight delivery reconciliation: queries SendGrid's Email Activity API
 // for sends from `fromEmail` within the time window, groups by actual
 // delivery status (delivered / bounce / drop / deferred / processed / ...)
 // and shows the breakdown. Answers "was the 'Sent' badge true?"
-export function ReconcileModal({ fromEmail, defaultSinceUtc, onClose }: Props) {
+export function ReconcileModal({ fromEmail, defaultSinceUtc, onClose, toRecipients }: Props) {
   const defaultSince = defaultSinceUtc ?? new Date(Date.now() - 2 * 60 * 60 * 1000);
   const [sinceLocal, setSinceLocal] = useState(toLocalInput(defaultSince));
   const [untilLocal, setUntilLocal] = useState<string>('');
@@ -46,6 +49,7 @@ export function ReconcileModal({ fromEmail, defaultSinceUtc, onClose }: Props) {
     const res = await reconcileDelivery(fromEmail, sinceDate, untilDate, {
       subjectContains: subjectFilter.trim() || undefined,
       toContains: toFilter.trim() || undefined,
+      toRecipients,
     });
     setResult(res);
     setLoading(false);
@@ -139,11 +143,30 @@ export function ReconcileModal({ fromEmail, defaultSinceUtc, onClose }: Props) {
                 really wants to know. Everything else (per-status breakdown, per-row list)
                 is there if they want to drill in. */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginTop: 16 }}>
-              <SummaryCard label="Unique recipients" value={(result.uniqueTotal ?? 0).toLocaleString()} />
+              <SummaryCard
+                label={result.toOnly ? 'Employees (To)' : 'Unique recipients'}
+                value={(result.uniqueTotal ?? 0).toLocaleString()}
+                sub={result.toOnly ? `of ${(result.toExpected ?? 0).toLocaleString()} in the loaded file · CC excluded` : 'includes CC copies'}
+              />
               <SummaryCard label="Delivered" value={`${result.uniqueDelivered ?? 0}`} pct={result.deliveryRatePct} color="#16A34A" />
               <SummaryCard label="Opened" value={`${result.uniqueOpened ?? 0}`} pct={result.openRatePct} pctLabel="of delivered" color="#0066FF" />
               <SummaryCard label="Bounced" value={`${result.uniqueBounced ?? 0}`} pct={result.bounceRatePct} color="#DC2626" />
             </div>
+
+            {result.toOnly && (result.toNotFound?.length ?? 0) > 0 && (
+              <div style={{ marginTop: 12, fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span>
+                  <strong style={{ color: 'var(--ink)' }}>{result.toNotFound!.length.toLocaleString()}</strong> employee(s) in the loaded file have no statement in this window
+                  (not sent yet, sent before Since, or not visible in SendGrid yet).
+                </span>
+                <button className="btn sm ghost" onClick={() => downloadNotFoundCsv(result.toNotFound ?? [], sinceLocal)}>Download list</button>
+              </div>
+            )}
+            {result.toOnly && (result.allAddresses ?? 0) > (result.uniqueTotal ?? 0) && (
+              <div style={{ marginTop: 6, fontSize: 12, color: 'var(--muted)' }}>
+                Not counted: {((result.allAddresses ?? 0) - (result.uniqueTotal ?? 0)).toLocaleString()} other address(es) in this window, mostly managers on CC.
+              </div>
+            )}
 
             <div className="send-filters" style={{ marginTop: 16 }}>
               <button className={'btn sm ' + (filter === 'all' ? 'primary' : 'ghost')} onClick={() => setFilter('all')}>All ({result.recipients?.length ?? 0})</button>
@@ -166,6 +189,7 @@ export function ReconcileModal({ fromEmail, defaultSinceUtc, onClose }: Props) {
               <table className="send-table">
                 <thead>
                   <tr>
+                    {result.toOnly && <th>Code</th>}
                     <th>Recipient</th>
                     <th>Status</th>
                     <th>Opens</th>
@@ -182,6 +206,7 @@ export function ReconcileModal({ fromEmail, defaultSinceUtc, onClose }: Props) {
                     .slice(0, 500)
                     .map((r, i) => (
                       <tr key={`${r.email}-${i}`}>
+                        {result.toOnly && <td className="nowrap mono">{r.code ?? ''}</td>}
                         <td className="nowrap">{r.email}</td>
                         <td className="nowrap" style={{ color: statusColor(r.status) }}>{r.status}</td>
                         <td className="mono">{r.opensCount ?? 0}</td>
@@ -206,8 +231,8 @@ export function ReconcileModal({ fromEmail, defaultSinceUtc, onClose }: Props) {
   );
 }
 
-interface SummaryCardProps { label: string; value: string; pct?: number; pctLabel?: string; color?: string }
-function SummaryCard({ label, value, pct, pctLabel, color }: SummaryCardProps) {
+interface SummaryCardProps { label: string; value: string; pct?: number; pctLabel?: string; color?: string; sub?: string }
+function SummaryCard({ label, value, pct, pctLabel, color, sub }: SummaryCardProps) {
   return (
     <div style={{ padding: 12, borderRadius: 8, background: 'var(--surface-alt, #f5f7fb)', border: '1px solid var(--border, #e3e8ee)' }}>
       <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{label}</div>
@@ -217,6 +242,7 @@ function SummaryCard({ label, value, pct, pctLabel, color }: SummaryCardProps) {
           <strong style={{ color: color ?? 'inherit' }}>{pct}%</strong> {pctLabel ?? ''}
         </div>
       )}
+      {sub && <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>{sub}</div>}
     </div>
   );
 }
@@ -226,15 +252,29 @@ function toLocalInput(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function downloadBouncedCsv(recipients: Array<{ email: string; status: string; opensCount?: number; lastEventTime: number; subject: string }>, sinceLocal: string): void {
+function downloadNotFoundCsv(rows: Array<{ email: string; code: string }>, sinceLocal: string): void {
+  if (rows.length === 0) return;
+  const csv = ['employee_code,email', ...rows.map((r) => `${r.code},${r.email}`)].join('\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `not_found_in_sendgrid_${sinceLocal.replace(/[:T]/g, '-').slice(0, 16)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function downloadBouncedCsv(recipients: Array<{ email: string; status: string; opensCount?: number; lastEventTime: number; subject: string; code?: string | null }>, sinceLocal: string): void {
   const bounced = recipients.filter((r) => r.status.toLowerCase() === 'not_delivered');
   if (bounced.length === 0) return;
   const escape = (s: string | number | undefined) => {
     const str = String(s ?? '');
     return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
   };
-  const header = ['email', 'status', 'last_event_utc', 'opens_count', 'last_subject'];
+  const header = ['employee_code', 'email', 'status', 'last_event_utc', 'opens_count', 'last_subject'];
   const rows = bounced.map((r) => [
+    r.code ?? '',
     r.email,
     r.status,
     r.lastEventTime > 0 ? new Date(r.lastEventTime * 1000).toISOString() : '',

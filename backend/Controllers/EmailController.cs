@@ -565,7 +565,28 @@ public class EmailController : ControllerBase
     // SubjectContains / ToContains let the operator narrow a long window down to
     // a specific cycle (by subject) or to one person (by to-email fragment). Both
     // are SendGrid DSL LIKE filters so '%foo%' matches anywhere in the field.
-    public record ReconcileRequest(string FromEmail, DateTime SinceUtc, DateTime? UntilUtc, string? SubjectContains, string? ToContains);
+    // ToRecipients: the employees the statements were addressed to (code + email), sent by
+    // the Send page from the loaded file. When present, every count is "To" only: a row
+    // counts only if it went to that employee's email AND its subject carries that
+    // employee's code. CC copies to managers (and [TEST] sends) are left out. SendGrid's
+    // activity log does not say which address was To and which was CC, hence the list.
+    public record ToRecipientDto(string? Code, string? Email);
+    public record ReconcileRequest(string FromEmail, DateTime SinceUtc, DateTime? UntilUtc, string? SubjectContains, string? ToContains, ToRecipientDto[]? ToRecipients = null);
+
+    // True if the subject contains the code as a whole token ("... - SQY123" but not "SQY1234").
+    private static bool SubjectHasCode(string subject, string code)
+    {
+        var i = 0;
+        while ((i = subject.IndexOf(code, i, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            var before = i == 0 || !char.IsLetterOrDigit(subject[i - 1]);
+            var end = i + code.Length;
+            var after = end >= subject.Length || !char.IsLetterOrDigit(subject[end]);
+            if (before && after) return true;
+            i = end;
+        }
+        return false;
+    }
 
     public record RecipientStatus(string Email, string Status, long LastEventTime, string Subject);
 
@@ -729,9 +750,42 @@ public class EmailController : ControllerBase
             });
         }
 
-        var msgs = all.Values.ToList();
+        var allMsgs = all.Values.ToList();
+        var allAddresses = allMsgs.Select(m => (m.ToEmail ?? "").Trim().ToLowerInvariant()).Where(e => e.Length > 0).Distinct().Count();
+        var msgs = allMsgs;
 
-        // Per-row status breakdown (every To + CC row).
+        // "To" only: keep each employee's own statement, drop CC copies (see ReconcileRequest).
+        Dictionary<string, HashSet<string>>? expected = null;
+        var codeByEmail = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (req.ToRecipients is { Length: > 0 })
+        {
+            expected = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in req.ToRecipients)
+            {
+                var em = (t?.Email ?? "").Trim().ToLowerInvariant();
+                if (em.Length == 0 || !em.Contains('@')) continue;
+                if (!expected.TryGetValue(em, out var set)) expected[em] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var code = (t?.Code ?? "").Trim();
+                if (code.Length > 0) set.Add(code);
+            }
+            var toMsgs = new List<SendGridApiClient.MessageStatus>();
+            foreach (var m in allMsgs)
+            {
+                var em = (m.ToEmail ?? "").Trim().ToLowerInvariant();
+                if (!expected.TryGetValue(em, out var codes)) continue;
+                var subj = m.Subject ?? "";
+                if (subj.StartsWith("[TEST]", StringComparison.OrdinalIgnoreCase)) continue;
+                string? matched = null;
+                if (codes.Count == 0) matched = "";
+                else foreach (var c in codes) if (SubjectHasCode(subj, c)) { matched = c; break; }
+                if (matched == null) continue;
+                if (matched.Length > 0) codeByEmail[em] = matched;
+                toMsgs.Add(m);
+            }
+            msgs = toMsgs;
+        }
+
+        // Per-row status breakdown (To rows only when ToRecipients is given, else To + CC).
         var byStatus = msgs.GroupBy(m => m.Status.ToLowerInvariant())
                             .ToDictionary(g => g.Key, g => g.Count());
 
@@ -787,7 +841,16 @@ public class EmailController : ControllerBase
             opensCount = kv.Value.Opens,
             lastEventTime = kv.Value.LastTs,
             subject = kv.Value.Subject,
+            code = codeByEmail.TryGetValue(kv.Key, out var rc) ? rc : null,
         }).ToList();
+
+        // Employees in the loaded file with no statement in this window (not sent yet,
+        // sent outside the window, or not visible in SendGrid yet).
+        var toNotFound = expected?
+            .Where(kv => !byRecipient.ContainsKey(kv.Key))
+            .Select(kv => new { email = kv.Key, code = kv.Value.FirstOrDefault() ?? "" })
+            .OrderBy(x => x.code)
+            .ToList();
 
         var noteParts = new List<string>();
         noteParts.Add($"Walked {slicesWalked} slice(s) over the window");
@@ -801,8 +864,13 @@ public class EmailController : ControllerBase
         return Ok(new
         {
             configured = true,
-            total = msgs.Count,                             // raw row count (To + CCs)
+            total = msgs.Count,                             // row count (To only, or To + CCs)
             uniqueTotal, uniqueDelivered, uniqueBounced, uniqueOpened,
+            toOnly = expected != null,
+            toExpected = expected?.Count ?? 0,
+            toNotFound,
+            allAddresses,                                   // every address incl. CC, for reference
+            ccRowsExcluded = allMsgs.Count - msgs.Count,
             deliveryRatePct = uniqueTotal > 0 ? Math.Round(100.0 * uniqueDelivered / uniqueTotal, 1) : 0,
             openRatePct = uniqueDelivered > 0 ? Math.Round(100.0 * uniqueOpened / uniqueDelivered, 1) : 0,
             bounceRatePct = uniqueTotal > 0 ? Math.Round(100.0 * uniqueBounced / uniqueTotal, 1) : 0,

@@ -33,12 +33,17 @@ export async function preflightSuppressions(emails: string[]): Promise<Preflight
   }
 }
 
-export interface RecipientStatus { email: string; status: string; opensCount?: number; lastEventTime: number; subject: string }
+export interface RecipientStatus { email: string; status: string; opensCount?: number; lastEventTime: number; subject: string; code?: string | null }
 export interface ReconcileResult {
   configured: boolean;
   message?: string;
   total?: number;                   // raw row count (To + CC)
-  uniqueTotal?: number;             // distinct recipient addresses
+  uniqueTotal?: number;             // distinct recipients (To only when toOnly)
+  toOnly?: boolean;                 // counts are To-only (CC copies excluded)
+  toExpected?: number;              // employees passed in from the loaded file
+  toNotFound?: Array<{ email: string; code: string }>;
+  allAddresses?: number;            // every address incl. CC, for reference
+  ccRowsExcluded?: number;
   uniqueDelivered?: number;
   uniqueBounced?: number;
   uniqueOpened?: number;
@@ -58,7 +63,7 @@ export async function reconcileDelivery(
   fromEmail: string,
   sinceUtc: Date,
   untilUtc?: Date,
-  filters?: { subjectContains?: string; toContains?: string },
+  filters?: { subjectContains?: string; toContains?: string; toRecipients?: Array<{ code: string; email: string }> },
 ): Promise<ReconcileResult> {
   try {
     const res = await apiFetch(`/api/email/reconcile`, {
@@ -70,6 +75,9 @@ export async function reconcileDelivery(
         UntilUtc: untilUtc?.toISOString() ?? null,
         SubjectContains: filters?.subjectContains ?? null,
         ToContains: filters?.toContains ?? null,
+        ToRecipients: filters?.toRecipients?.length
+          ? filters.toRecipients.map((r) => ({ Code: r.code, Email: r.email }))
+          : null,
       }),
     });
     if (!res.ok) {

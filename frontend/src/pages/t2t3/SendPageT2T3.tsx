@@ -566,6 +566,7 @@ export default function SendPageT2T3() {
               fromEmail={fromEmail}
               defaultSinceUtc={new Date(Date.now() - 2 * 60 * 60 * 1000)}
               onClose={() => setReconcileOpen(false)}
+              toRecipients={cycle.sendableRms.map((r) => ({ code: r.empCode, email: r.email }))}
             />
           )}
 
