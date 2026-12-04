@@ -1073,11 +1073,11 @@ html, body {
 
 /* Home page gate */
 .home-gate {
-  max-width: 760px; margin: 0 auto; padding: 60px 24px 80px;
+  max-width: 1120px; margin: 0 auto; padding: 60px 24px 80px;
   text-align: center;
 }
 .home-gate h1 { font-size: 26px; font-weight: 800; color: var(--navy-dark); margin: 0 0 10px; }
-.home-gate .lede { font-size: 14px; color: var(--muted); margin: 0 0 40px; line-height: 1.6; }
+.home-gate .lede { font-size: 14px; color: var(--muted); margin: 0 auto 40px; line-height: 1.6; max-width: 720px; }
 .gate-cards {
   display: flex; gap: 20px; justify-content: center; flex-wrap: wrap;
 }
@@ -1103,3 +1103,48 @@ html, body {
   font-size: 13px; font-weight: 700; color: var(--navy-dark);
   margin-top: 8px;
 }
+
+/* ---------- Bulk mailer ---------- */
+.export.mailer-page { max-width: 1240px; }
+.mailer-page code { font-family: 'JetBrains Mono', monospace; font-size: 12px; background: var(--border-soft); padding: 1px 5px; border-radius: 4px; }
+.mailer-note { border: 1px solid var(--border); background: #EEF2FF; color: var(--navy-dark); border-radius: 8px; padding: 10px 14px; font-size: 13px; margin: 0 0 14px; line-height: 1.55; }
+.mailer-note.warn { background: var(--amber-soft); border-color: #FCD34D; color: #78350F; }
+.mailer-note.err { background: var(--red-soft); border-color: #FCA5A5; color: var(--red-deep); }
+.mailer-note ul { margin: 6px 0 0; padding-left: 20px; }
+.mailer-note code { background: rgba(255,255,255,0.6); }
+.mailer-drop { border: 1.5px dashed var(--muted-soft); border-radius: 10px; background: white; padding: 22px; text-align: center; cursor: pointer; font-size: 14px; color: var(--ink); transition: border-color .15s, background .15s; }
+.mailer-drop:hover, .mailer-drop.dragover { border-color: var(--navy-dark); background: #F8FAFF; }
+.mailer-drop-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.mailer-segment { margin-top: 14px; }
+.mailer-seg-values { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+.mailer-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; font-size: 12px; background: white; cursor: pointer; user-select: none; }
+.mailer-chip input { margin: 0; }
+.mailer-chip.on { border-color: var(--navy-dark); background: #EEF2FF; }
+.mailer-chip-n { color: var(--muted); font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+.mailer-details { margin-top: 10px; font-size: 13px; }
+.mailer-details summary { cursor: pointer; color: var(--ink-soft); font-weight: 600; margin-bottom: 8px; }
+.mailer-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 10px; }
+.mailer-field .input { width: 100%; font-size: 14px; }
+.mailer-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mailer-tag { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; border: 1px solid #C7D2FE; background: #EEF2FF; color: #3730A3; border-radius: 4px; padding: 2px 7px; cursor: pointer; }
+.mailer-tag:hover { background: #E0E7FF; }
+.mailer-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 12px; }
+@media (max-width: 960px) { .mailer-grid { grid-template-columns: 1fr; } }
+.mailer-editor, .mailer-preview { display: flex; flex-direction: column; min-width: 0; }
+.mailer-toolbar { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; flex-wrap: wrap; }
+.mailer-seg-btns { display: flex; gap: 4px; }
+.mailer-code { width: 100%; height: 520px; resize: vertical; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.5; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: #0F172A; color: #E2E8F0; tab-size: 2; }
+.mailer-code:focus { outline: none; border-color: var(--focus); }
+.mailer-paste { height: 520px; border: 1.5px dashed var(--focus); border-radius: 8px; background: #F8FAFF; display: flex; align-items: center; justify-content: center; padding: 32px; text-align: center; color: var(--ink-soft); font-size: 14px; line-height: 1.7; caret-color: transparent; }
+.mailer-paste:focus { outline: none; background: #EFF6FF; }
+.mailer-paste kbd { font-family: 'JetBrains Mono', monospace; font-size: 11px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; background: white; }
+.mailer-meta { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.mailer-subject-preview { font-size: 13px; padding: 8px 12px; border: 1px solid var(--border); border-bottom: none; border-radius: 8px 8px 0 0; background: white; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mailer-subject-preview span { color: var(--muted); font-weight: 600; margin-right: 4px; }
+.mailer-frame-wrap { height: 520px; border: 1px solid var(--border); border-radius: 0 0 8px 8px; background: #F1F5F9; display: flex; justify-content: center; overflow: hidden; }
+.mailer-modal .mailer-frame-wrap { border-radius: 8px; margin-top: 12px; }
+.mailer-frame-wrap iframe { height: 100%; border: 0; background: white; max-width: 100%; }
+.mailer-row-err { font-size: 11px; color: var(--red-deep); margin-top: 2px; max-width: 320px; white-space: normal; }
+.modal-body.mailer-modal { max-width: 760px; }
+.mailer-confirm-grid { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; font-size: 14px; margin: 8px 0; }
+.mailer-confirm-grid > span:nth-child(odd) { color: var(--muted); }

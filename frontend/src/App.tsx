@@ -12,6 +12,7 @@ import ValidationPageT2T3 from './pages/t2t3/ValidationPageT2T3';
 import PreviewPageT2T3 from './pages/t2t3/PreviewPageT2T3';
 import ExportPageT2T3 from './pages/t2t3/ExportPageT2T3';
 import SendPageT2T3 from './pages/t2t3/SendPageT2T3';
+import MailerPage from './pages/mailer/MailerPage';
 
 function T0Shell() {
   return <AppProvider><Outlet /></AppProvider>;
@@ -52,6 +53,9 @@ export default function App() {
         <Route path="/preview" element={<TierRedirect path="preview" />} />
         <Route path="/export" element={<TierRedirect path="export" />} />
         <Route path="/send" element={<TierRedirect path="send" />} />
+
+        {/* Bulk mailer: CSV recipients + pasted HTML, sent via the SendGrid API */}
+        <Route path="/mailer" element={<MailerPage />} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

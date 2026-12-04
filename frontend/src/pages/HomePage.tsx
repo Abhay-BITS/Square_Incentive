@@ -22,10 +22,10 @@ export default function HomePage() {
 
       <section className="view active">
         <div className="home-gate">
-          <h1>Select incentive tier</h1>
+          <h1>Choose a tool</h1>
           <p className="lede">
-            Choose the tier that matches your Excel file. Each door has its own upload,
-            calculation engine, preview, and export flow.
+            Pick the incentive tier that matches your Excel file, or the Bulk Mailer to send
+            any email to a list. Each has its own upload, preview and send flow.
           </p>
 
           <div className="gate-cards">
@@ -45,6 +45,15 @@ export default function HomePage() {
                 Dynamic slab rates by tier, flat 5% self, PIP release gate.
               </div>
               <span className="gate-card-action">Open T2/T3 tool →</span>
+            </button>
+
+            <button className="gate-card" onClick={() => navigate('/mailer')}>
+              <div className="gate-card-tier">Bulk Mailer</div>
+              <div className="gate-card-desc">
+                Any email to any list. Upload a CSV, paste your HTML, personalise it
+                with {'{{column}}'} tags, send a test, then send to everyone via SendGrid.
+              </div>
+              <span className="gate-card-action">Open Bulk Mailer →</span>
             </button>
           </div>
         </div>

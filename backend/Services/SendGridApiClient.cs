@@ -30,13 +30,93 @@ public class SendGridApiClient
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_apiKey);
 
-    private HttpRequestMessage Req(HttpMethod m, string path)
+    // Key for POST /v3/mail/send. The read key above usually lacks mail.send, so this
+    // prefers SENDGRID_API_KEY and falls back to the SMTP password, which for SendGrid
+    // SMTP (username "apikey") is itself an API key with the mail.send scope.
+    private readonly string? _sendKey =
+        Environment.GetEnvironmentVariable("SENDGRID_API_KEY") is { Length: > 0 } k ? k
+        : Environment.GetEnvironmentVariable("SENDGRID_PASSWORD");
+
+    public bool IsSendConfigured => !string.IsNullOrWhiteSpace(_sendKey);
+
+    private HttpRequestMessage Req(HttpMethod m, string path, string? key = null)
     {
         var req = new HttpRequestMessage(m, Base + path);
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key ?? _apiKey);
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         return req;
     }
+
+    public record MailSendResult(bool Success, string? MessageId, SendGridError? Error);
+
+    // POST /v3/mail/send with a ready-built payload (see MailerController). SendGrid
+    // answers 202 Accepted with an X-Message-Id header. 429 and 5xx are retried with
+    // backoff (honouring Retry-After / X-RateLimit-Reset); other 4xx are returned at
+    // once because they will not change on retry (bad payload, unverified sender, scope).
+    public async Task<MailSendResult> SendMailAsync(object payload, CancellationToken ct)
+    {
+        if (!IsSendConfigured)
+            return new MailSendResult(false, null, new SendGridError { StatusCode = 0, Message = "No SendGrid send key configured on server (SENDGRID_API_KEY or SENDGRID_PASSWORD)." });
+
+        var json = JsonSerializer.Serialize(payload);
+        const int maxRetries = 3;
+        for (int attempt = 0; ; attempt++)
+        {
+            using var req = Req(HttpMethod.Post, "/mail/send", _sendKey);
+            req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            HttpResponseMessage res;
+            try
+            {
+                res = await _http.SendAsync(req, ct);
+            }
+            catch (HttpRequestException ex) when (attempt < maxRetries)
+            {
+                _logger.LogWarning(ex, "SendGrid /mail/send network error, attempt {Attempt}", attempt + 1);
+                await Task.Delay(Backoff(attempt), ct);
+                continue;
+            }
+            catch (TaskCanceledException ex) when (!ct.IsCancellationRequested && attempt < maxRetries)
+            {
+                _logger.LogWarning(ex, "SendGrid /mail/send timed out, attempt {Attempt}", attempt + 1);
+                await Task.Delay(Backoff(attempt), ct);
+                continue;
+            }
+
+            using (res)
+            {
+                if (res.IsSuccessStatusCode)
+                {
+                    var id = res.Headers.TryGetValues("X-Message-Id", out var ids) ? ids.FirstOrDefault() : null;
+                    return new MailSendResult(true, id, null);
+                }
+
+                var code = (int)res.StatusCode;
+                var body = await res.Content.ReadAsStringAsync(ct);
+                var msg = ExtractError(body) ?? (string.IsNullOrWhiteSpace(body) ? res.ReasonPhrase ?? "Error" : body);
+                var retryable = code == 429 || code >= 500;
+                if (!retryable || attempt >= maxRetries)
+                {
+                    _logger.LogWarning("SendGrid /mail/send returned {Status}: {Msg}", code, msg);
+                    return new MailSendResult(false, null, new SendGridError { StatusCode = code, Message = msg });
+                }
+
+                var wait = Backoff(attempt);
+                if (res.Headers.RetryAfter?.Delta is { } ra) wait = ra;
+                else if (res.Headers.TryGetValues("X-RateLimit-Reset", out var resets)
+                         && long.TryParse(resets.FirstOrDefault(), out var resetUnix))
+                {
+                    var until = DateTimeOffset.FromUnixTimeSeconds(resetUnix) - DateTimeOffset.UtcNow;
+                    if (until > TimeSpan.Zero) wait = until;
+                }
+                if (wait > TimeSpan.FromSeconds(20)) wait = TimeSpan.FromSeconds(20);
+                _logger.LogWarning("SendGrid /mail/send {Status}, retrying in {Ms}ms", code, (int)wait.TotalMilliseconds);
+                await Task.Delay(wait, ct);
+            }
+        }
+    }
+
+    private static TimeSpan Backoff(int attempt) =>
+        TimeSpan.FromMilliseconds(Math.Pow(2, attempt) * 500 + Random.Shared.Next(0, 250));
 
     public record SuppressionEntry(string Email, string? Reason, long? Created);
 
