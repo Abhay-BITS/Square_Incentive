@@ -42,7 +42,7 @@ public static class VibeAuth
         var authDisabled = string.Equals(
             Environment.GetEnvironmentVariable("VIBE_AUTH_DISABLED")?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
         // Allowlist. If it is set but nothing in it is a valid numeric employee ID (for
-        // example someone entered employee codes like "SQY39200"), refuse everyone rather
+        // example someone entered employee codes like "SQY00000"), refuse everyone rather
         // than silently treating it as "no limit".
         var allowRaw = (Environment.GetEnvironmentVariable("ALLOWED_EMPLOYEE_IDS") ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

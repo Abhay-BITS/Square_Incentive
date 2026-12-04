@@ -106,7 +106,7 @@ Environment variables:
 | Variable | Needed | Notes |
 |---|---|---|
 | `VIBE_PUBLIC_KEY` | Yes | Live or UAT key from `USER-IDENTITY.md`. Missing in Production means every API call is refused. |
-| `ALLOWED_EMPLOYEE_IDS` | Recommended | Comma-separated **numeric** CRM employee IDs (the Beats "Employee ID", e.g. `26523`), not employee codes like `SQY5605`. Unset means anyone the CRM lets open it. Someone not on the list sees their own ID in the error, so it can be added. |
+| `ALLOWED_EMPLOYEE_IDS` | Recommended | Comma-separated **numeric** CRM employee IDs (the Beats "Employee ID", e.g. `12345`), not employee codes like `SQY00000`. Unset means anyone the CRM lets open it. Someone not on the list sees their own ID in the error, so it can be added. |
 | `SENT_LEDGER_DIR` | Set by Dockerfile | `/data/sent_ledger`. Keep `/data` on a persistent volume or the double-send protection resets on every deploy. |
 | `SENDGRID_*`, `BEATS_API_KEY`, `SENDGRID_READ_API_KEY` | Yes | As in `backend/.env`. Never bake them into the image. |
 | `PORT` | No | Port inside the container, default 8080. |
