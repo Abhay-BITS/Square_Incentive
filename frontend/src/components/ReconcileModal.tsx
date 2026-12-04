@@ -90,6 +90,9 @@ export function ReconcileModal({ fromEmail, defaultSinceUtc, onClose }: Props) {
             />
           </label>
         </div>
+        <p className="hint" style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--muted)' }}>
+          For a past send, set only Since and leave Until empty. Emails are grouped by their latest event, so anyone who opened after Until drops out of the count.
+        </p>
 
         <div className="smtp-row" style={{ marginTop: 10, alignItems: 'end', flexWrap: 'wrap' }}>
           <label>
@@ -127,6 +130,11 @@ export function ReconcileModal({ fromEmail, defaultSinceUtc, onClose }: Props) {
 
         {result && result.configured && (
           <>
+            {result.capHit && (
+              <div style={{ marginTop: 16, padding: '10px 14px', borderRadius: 8, background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#B02E2E', fontSize: 13 }}>
+                <strong>These numbers are incomplete.</strong> SendGrid could not return every email in this window. {result.note}
+              </div>
+            )}
             {/* Top-line summary cards: delivery rate + open rate are what the operator
                 really wants to know. Everything else (per-status breakdown, per-row list)
                 is there if they want to drill in. */}

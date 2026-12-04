@@ -598,6 +598,7 @@ public class EmailController : ControllerBase
         var errorLock = new object();
         var slicesWalked = 0;
         var cappedSlices = 0;
+        var cappedAtMinimum = 0;
         var rateLimitedSlices = 0;
         // SendGrid Email Activity API's per-key quota is tight (~3-5 qps). Empirically
         // 4-way parallelism with 3 retries missed ~45% of yesterday's data because too
@@ -605,11 +606,16 @@ public class EmailController : ControllerBase
         // to 6 with a +250ms safety pause between requests - still ~3x faster than
         // sequential, and accurate.
         const int maxConcurrency = 2;
-        const int maxRetriesPer429 = 6;
+        const int maxRetriesPer429 = 10;
         const int interRequestPauseMs = 250;
         const int maxTotalSlices = 400;
         var initialSliceSize = TimeSpan.FromHours(4);
-        var minSliceSize = TimeSpan.FromMinutes(2);
+        // SendGrid returns at most 1000 messages per query, and a bulk send is often
+        // delivered in bursts (1000+ deliveries inside a single minute). A slice that hits
+        // the cap is split in half until it no longer does, down to 1 second (the query's
+        // timestamp precision). The old 2-minute floor silently truncated those bursts to
+        // an arbitrary 1000 rows, so the report under-counted and varied between runs.
+        var minSliceSize = TimeSpan.FromSeconds(1);
 
         // Seed the work queue with large initial slices. Downstream subdivision happens
         // on 1000-row cap hits.
@@ -642,9 +648,11 @@ public class EmailController : ControllerBase
                 if (result.Error == null) break;
                 if (result.Error.StatusCode != 429) break;
                 Interlocked.Increment(ref rateLimitedSlices);
-                // Exponential backoff with jitter. Cap wait at 20s so a single slice
-                // can't stall the whole walk.
-                var waitSec = Math.Min(20, Math.Pow(1.7, attempt) * 1.5);
+                // Wait as long as SendGrid says (x-ratelimit-reset), plus jitter so both
+                // workers don't retry at the same instant; fall back to backoff without it.
+                var waitSec = result.Error.RetryAfterSeconds is int ra
+                    ? ra + 1 + Random.Shared.NextDouble() * 2
+                    : Math.Min(30, Math.Pow(1.7, attempt) * 1.5);
                 await Task.Delay(TimeSpan.FromSeconds(waitSec), ct);
             }
             Interlocked.Increment(ref slicesWalked);
@@ -654,12 +662,21 @@ public class EmailController : ControllerBase
                 return;
             }
             foreach (var m in result.Messages) all.TryAdd(m.MessageId, m);
-            if (result.Messages.Count >= 1000 && (end - start) > minSliceSize + minSliceSize)
+            if (result.Messages.Count >= 1000)
             {
-                Interlocked.Increment(ref cappedSlices);
-                var mid = start.AddTicks((end - start).Ticks / 2);
-                work.Enqueue((start, mid));
-                work.Enqueue((mid, end));
+                if (end - start >= minSliceSize + minSliceSize)
+                {
+                    Interlocked.Increment(ref cappedSlices);
+                    // Whole seconds, since the query only carries second precision.
+                    var mid = start.AddSeconds(Math.Floor((end - start).TotalSeconds / 2));
+                    work.Enqueue((start, mid));
+                    work.Enqueue((mid, end));
+                }
+                else
+                {
+                    // Over 1000 events inside one second: can't split further.
+                    Interlocked.Increment(ref cappedAtMinimum);
+                }
             }
         }
 
@@ -686,6 +703,10 @@ public class EmailController : ControllerBase
             inFlight.Remove(done);
         }
         await Task.WhenAll(inFlight);
+        // Slices still queued when maxTotalSlices was reached were never queried.
+        var unwalked = work.Count;
+        var failedSlices = firstError != null;
+        var incomplete = cappedAtMinimum > 0 || unwalked > 0 || failedSlices;
 
         // Only surface a hard failure if we got *nothing* - a partial walk is still
         // useful. firstError is informational (e.g. "some slices rate-limited").
@@ -772,7 +793,9 @@ public class EmailController : ControllerBase
         noteParts.Add($"Walked {slicesWalked} slice(s) over the window");
         if (cappedSlices > 0) noteParts.Add($"re-walked {cappedSlices} dense slice(s) at finer granularity");
         if (rateLimitedSlices > 0) noteParts.Add($"backed off {rateLimitedSlices} time(s) for SendGrid rate limits");
-        if (firstError != null && all.Count > 0) noteParts.Add($"partial: some slices failed ({firstError.Message})");
+        if (firstError != null && all.Count > 0) noteParts.Add($"INCOMPLETE: some time windows could not be read ({firstError.Message}); run the check again");
+        if (unwalked > 0) noteParts.Add($"INCOMPLETE: stopped after {maxTotalSlices} queries with {unwalked} time window(s) unread; narrow the time window or filter by subject");
+        if (cappedAtMinimum > 0) noteParts.Add($"INCOMPLETE: {cappedAtMinimum} one-second window(s) had more than 1000 events and were cut to 1000; filter by subject to split them");
         var note = string.Join("; ", noteParts) + ".";
 
         return Ok(new
@@ -787,7 +810,7 @@ public class EmailController : ControllerBase
             cappedSlices,
             byStatus,
             recipients,
-            capHit = false,     // we drained the cap by slicing; UI should no longer warn
+            capHit = incomplete,  // true only if some messages could not be counted
             note,
         });
     }

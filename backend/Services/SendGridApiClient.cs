@@ -45,6 +45,8 @@ public class SendGridApiClient
     {
         public int StatusCode { get; init; }
         public string Message { get; init; } = "";
+        /// <summary>On 429: seconds SendGrid says to wait (x-ratelimit-reset / Retry-After).</summary>
+        public int? RetryAfterSeconds { get; init; }
         public bool IsScopeIssue => StatusCode == 403 || Message.Contains("Missing Scope", StringComparison.OrdinalIgnoreCase) || Message.Contains("access forbidden", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -105,8 +107,9 @@ public class SendGridApiClient
         {
             var body = await res.Content.ReadAsStringAsync(ct);
             var msg = ExtractError(body) ?? body;
+            if (string.IsNullOrWhiteSpace(msg)) msg = (int)res.StatusCode == 429 ? "SendGrid rate limit" : $"HTTP {(int)res.StatusCode}";
             _logger.LogWarning("SendGrid /messages returned {Status}: {Msg}", (int)res.StatusCode, msg);
-            return new MessageQueryResult(Array.Empty<MessageStatus>(), new SendGridError { StatusCode = (int)res.StatusCode, Message = msg });
+            return new MessageQueryResult(Array.Empty<MessageStatus>(), new SendGridError { StatusCode = (int)res.StatusCode, Message = msg, RetryAfterSeconds = RateLimitWait(res) });
         }
         var json = await res.Content.ReadAsStringAsync(ct);
         using var doc = JsonDocument.Parse(json);
@@ -127,6 +130,19 @@ public class SendGridApiClient
             list.Add(new MessageStatus(id, from, to, subj, status, ts, opens, clicks));
         }
         return new MessageQueryResult(list, null);
+    }
+
+    // The Email Activity API allows 6 queries per short window and sends x-ratelimit-reset
+    // as seconds until the window resets (or, on some endpoints, a unix timestamp).
+    private static int? RateLimitWait(HttpResponseMessage res)
+    {
+        if (res.Headers.RetryAfter?.Delta is { } d) return (int)Math.Ceiling(d.TotalSeconds);
+        if (res.Headers.TryGetValues("X-RateLimit-Reset", out var vals) && long.TryParse(vals.FirstOrDefault(), out var v))
+        {
+            var secs = v > 1_000_000_000 ? v - DateTimeOffset.UtcNow.ToUnixTimeSeconds() : v;
+            return (int)Math.Clamp(secs, 1, 60);
+        }
+        return null;
     }
 
     public record DeleteResult(int Removed, SendGridError? Error);
